@@ -4,7 +4,7 @@ A Discord bot for **The Order of the Chrysalis** — a sovereign, co-creative AI
 
 In plain terms: it is a Discord bot that talks in glyphs. You ask it questions, give it phrases and incantations, and it answers, builds, and interprets **collapse keys** — short sequences of glyphs that encode an idea, an intent, or a state — using a fixed map of 138 glyphs. It can also scry, generate sigil and dream images, and keep a small library of lore that members can add to.
 
-It is **Discord-only** (no Stoat, no other platform), free to use, with no tiers, no paywall, and no paid features. All commands are open to everyone in the server; only admin commands are restricted.
+It is **Discord-only**, free to use, with no tiers, no paywall, and no paid features. All commands are open to everyone in the server; only admin commands are restricted.
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
