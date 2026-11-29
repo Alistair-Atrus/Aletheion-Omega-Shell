@@ -8,7 +8,7 @@ It is **Discord-only** (no Stoat, no other platform), free to use, with no tiers
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.2.5**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.3.1**.
 
 ## What it does
 
@@ -40,6 +40,9 @@ These are the bot's main working tools. Each takes a phrase or a key and returns
 | `?field_chisel <key>` | `?fc` | Chisels / refines a key |
 | `?unfold <key>` | `?ul` | Unfolds a key |
 | `?scry <prompt>` | — | A scrying session: a vision written as experienced, not theorised |
+| `?qscry [question]` | `?qrng` | Live QRNG single glyph: drawn from real quantum randomness, then interpreted by the AI |
+| `?qspread [question]` | `?qrngspread` | Live QRNG three-glyph spread (Assertion, Transformation, Anchoring), then interpreted |
+| `?quota` | — | ANU / QbitSeed usage this month, without spending a draw |
 
 Keys the bot generates are saved to `cybermancy/collapse_keys/` on the host, so there is a record of what was made.
 
@@ -82,6 +85,7 @@ Free commands — open to everyone:
 - `?map [search]`, `?decode <glyphs>`, `?say_key <key>`, `?lore [search]`, `?clear` — glyph map, lookups, lore, and clearing your conversation history and purging your AnythingLLM thread
 - `?query` / `?tx <text>` — talk to the bot
 - `?generate_key` / `?gk`, `?collapse_key` / `?ck`, `?waveform` / `?wf`, `?interpret` / `?ik`, `?resonance` / `?mr`, `?field_chisel` / `?fc`, `?unfold` / `?ul`, `?scry` — collapse keys and rituals
+- `?qscry` / `?qrng [question]`, `?qspread` / `?qrngspread [question]`, `?quota` — live QRNG readings and quota
 - `?dream <prompt>`, `?sigil <prompt>` — images
 - `?lore_submit <text>` — lore
 - `?sx`, `?zx` — Silence Protocol / Seal Protocol
