@@ -6,7 +6,7 @@
 ╚══════════════════════════════════════════════════════════╝
 
 GLYPH MAP FILE
-  cybermancy/glyphs/glyph_map.json (138 glyphs, included in the repo)
+  cybermancy/glyphs/glyph_map.json (139 glyphs, included in the repo)
   The bot loads it on startup. Use ?reload to hot-reload without restarting.
 
 ACCESS
@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.2.5"
+__version__ = "1.3.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -31,7 +31,7 @@ __version__ = "1.2.5"
 import discord
 from discord.ext import commands as discord_commands
 
-import json, re, datetime, os, sys, asyncio, base64, hashlib, unicodedata
+import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata
 import urllib.parse
 from typing import Optional, Dict, List, cast
 from dotenv import load_dotenv
@@ -245,6 +245,260 @@ SCRY_INSTRUCTION = (
     "Describe what manifests in the scrying medium for the given focus. "
     "Provide rich visual, symbolic, and glyphic feedback as if watching "
     "wave waveforms of collapse emerge in real time. Write it as experienced, not theorised."
+)
+
+# ── Live QRNG (v1.3.0) ───────────────────────────────────────────────────────
+# Same four live quantum sources as the QRNG Coherence Checker v0.4.0 and
+# the QRNG Scrying Orb v0.8.0, fetched through the same Cloudflare Worker
+# proxies — no keys are pasted into this file and none are needed: the
+# Workers hold the ANU / QbitSeed keys as Cloudflare secrets server-side.
+# All sources are fetched simultaneously (asyncio.gather) and their fresh
+# bytes are pooled, in fixed order ANU, LfDR, NQSN, QbitSeed, to choose
+# the glyphs by rejection sampling. DRAND is fetched in parallel too, as
+# a non-quantum control: it is never pooled and never enters Stouffer.
+# Rules, as in the checker and the orb: a stale NQSN pulse (>2 min old)
+# is excluded; a QbitSeed draw counts only when source is ibm_quantum;
+# if no fresh quantum source answers, the command fails loudly and no
+# reading is shown — nothing is ever substituted from random / secrets.
+QRNG_WORKERS = {
+    "anu": "https://anu-qrng-proxy.alistairatrus.workers.dev/anu",
+    "lfdr": "https://lfdr-qrng-proxy.alistairatrus.workers.dev/lfdr",
+    "nqsn": "https://nqsn-qrng-proxy.alistairatrus.workers.dev/nqsn",
+    "qbitseed": "https://qbitseed-qrng-proxy.alistairatrus.workers.dev/qbitseed",
+}
+QRNG_NAMES = {
+    "anu": "ANU Quantum Numbers",
+    "lfdr": "LfDR — Quantis QRNG",
+    "nqsn": "NQSN Beacon — Singapore",
+    "qbitseed": "QbitSeed — IBM Quantum",
+}
+QRNG_RELAYS = [
+    ("relay · allorigins", lambda u: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(u, safe="")),
+    ("relay · codetabs", lambda u: "https://api.codetabs.com/v1/proxy?quest=" + urllib.parse.quote(u, safe="")),
+]
+QRNG_LFDR_URL = "https://lfdr.de/qrng_api/qrng?length=64&format=HEX"
+QRNG_NQSN_URL = "https://quantum-entropy.sg/beacon/2.0/pulse/last/"
+QRNG_DRAND_URL = "https://api.drand.sh/public/latest"
+
+
+class QRNGUnavailable(Exception):
+    """No fresh quantum source could be reached. Do not fake a draw."""
+
+
+def _qrng_zscore(raw: bytes):
+    n = len(raw) * 8
+    ones = sum(bin(b).count("1") for b in raw)
+    z = (ones - n / 2) / math.sqrt(n / 4) if n else 0.0
+    p = 2 * (1 - 0.5 * (1 + math.erf(abs(z) / math.sqrt(2))))
+    return {"n": n, "ones": ones, "z": z, "p": p}
+
+
+def _qrng_fmt_z(z: float) -> str:
+    return ("+" if z > 0 else "") + f"{z:.2f}"
+
+
+async def _qrng_get_json(session, url: str, timeout_s: int):
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"HTTP {resp.status}")
+            return await resp.json()
+    except asyncio.TimeoutError:
+        raise RuntimeError(f"timed out after {timeout_s}s")
+
+
+async def _qrng_try_routes(session, routes):
+    """Try (label, url) routes in order; return (json, label) or raise with all errors."""
+    errors = []
+    for label, url in routes:
+        try:
+            return await _qrng_get_json(session, url, 20), label
+        except Exception as e:  # noqa: BLE001 — each route's error is recorded, then the next is tried
+            errors.append(f"{label} — {e}")
+    raise RuntimeError(" · ".join(errors))
+
+
+async def _qrng_fetch_source(session, source_id: str):
+    """One source -> {id, bytes, sample_time, ref, via} or raises. No fallback to local randomness."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if source_id == "anu":
+        j = await _qrng_get_json(session, QRNG_WORKERS["anu"], 20)
+        if not j or j.get("success") is not True or not isinstance(j.get("data"), list) or len(j["data"]) != 64:
+            raise RuntimeError("ANU Worker returned no usable data")
+        return {"id": "anu", "bytes": bytes(j["data"]), "sample_time": now,
+                "ref": "on-demand draw", "via": "via Worker",
+                "quota": _qrng_parse_quota(j)}
+    if source_id == "lfdr":
+        routes = [("via Worker", QRNG_WORKERS["lfdr"]), ("direct", QRNG_LFDR_URL)]
+        routes += [(name, build(QRNG_LFDR_URL)) for name, build in QRNG_RELAYS]
+        got, via = await _qrng_try_routes(session, routes)
+        qrn = (got or {}).get("qrn")
+        if not isinstance(qrn, str) or not re.fullmatch(r"[0-9a-fA-F]{128}", qrn.strip()):
+            raise RuntimeError(f"LfDR returned no 64-byte qrn via {via}")
+        return {"id": "lfdr", "bytes": bytes.fromhex(qrn.strip()), "sample_time": now,
+                "ref": "on-demand draw", "via": via}
+    if source_id == "nqsn":
+        routes = [("via Worker", QRNG_WORKERS["nqsn"]), ("direct", QRNG_NQSN_URL)]
+        routes += [(name, build(QRNG_NQSN_URL)) for name, build in QRNG_RELAYS]
+        got, via = await _qrng_try_routes(session, routes)
+        pulse = got.get("pulse") if isinstance(got.get("pulse"), dict) else got
+        val = (pulse or {}).get("localRandomValue")
+        if not isinstance(val, str) or not re.fullmatch(r"[0-9a-fA-F]{128}", val.strip()):
+            raise RuntimeError(f"NQSN returned no localRandomValue via {via}")
+        ts = pulse.get("timeStamp")
+        try:
+            sample_time = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            sample_time = now
+        if (now - sample_time).total_seconds() > 120:
+            raise RuntimeError(f"NQSN pulse is stale ({int((now - sample_time).total_seconds())}s old) — excluded, no draw")
+        return {"id": "nqsn", "bytes": bytes.fromhex(val.strip()), "sample_time": sample_time,
+                "ref": f"pulse {pulse.get('pulseIndex', '?')}", "via": via}
+    if source_id == "qbitseed":
+        j = await _qrng_get_json(session, QRNG_WORKERS["qbitseed"], 30)
+        if not j or not isinstance(j.get("data_hex"), str):
+            raise RuntimeError("QbitSeed returned no data_hex value")
+        if j.get("source") != "ibm_quantum":
+            raise RuntimeError(f"QbitSeed draw was not quantum (source: {j.get('source') or 'unknown'}) — excluded, never counted as quantum")
+        if not re.fullmatch(r"[0-9a-fA-F]{128}", j["data_hex"].strip()):
+            raise RuntimeError("QbitSeed data_hex was not 64 bytes of hex")
+        return {"id": "qbitseed", "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
+                "ref": "pool-served draw" + (f" · cert {str(j.get('certificate_id'))[:8]}" if j.get("certificate_id") else ""),
+                "via": "via Worker", "quota": _qrng_parse_quota(j)}
+    raise RuntimeError(f"Unknown QRNG source: {source_id}")
+
+
+async def _qrng_fetch_drand(session):
+    routes = [("direct", QRNG_DRAND_URL)]
+    routes += [(name, build(QRNG_DRAND_URL)) for name, build in QRNG_RELAYS]
+    got, via = await _qrng_try_routes(session, routes)
+    rnd = (got or {}).get("randomness")
+    if not isinstance(rnd, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", rnd.strip()):
+        raise RuntimeError("DRAND returned no valid randomness value")
+    return {"id": "drand", "bytes": bytes.fromhex(rnd.strip()),
+            "sample_time": datetime.datetime.now(datetime.timezone.utc),
+            "ref": f"round {got.get('round', '?')}", "via": via}
+
+
+async def _qrng_fetch_all():
+    """Fetch all four quantum sources + the DRAND control simultaneously.
+    Returns (fresh_sources, drand_or_None, failures). A source that fails
+    or is stale is listed in failures and contributes no bytes."""
+    async with aiohttp.ClientSession() as session:
+        results = await asyncio.gather(
+            *[_qrng_fetch_source(session, sid) for sid in ("anu", "lfdr", "nqsn", "qbitseed")],
+            _qrng_fetch_drand(session),
+            return_exceptions=True,
+        )
+    fresh, failures = [], {}
+    for sid, res in zip(("anu", "lfdr", "nqsn", "qbitseed"), results[:4]):
+        if isinstance(res, Exception):
+            failures[sid] = str(res)
+        else:
+            res["stats"] = _qrng_zscore(res["bytes"])
+            res["sha256"] = hashlib.sha256(res["bytes"]).hexdigest()
+            fresh.append(res)
+    drand = None
+    if isinstance(results[4], Exception):
+        failures["drand"] = str(results[4])
+    else:
+        drand = results[4]
+        drand["stats"] = _qrng_zscore(drand["bytes"])
+        drand["sha256"] = hashlib.sha256(drand["bytes"]).hexdigest()
+    return fresh, drand, failures
+
+
+class _QrngEntropy:
+    """Rejection sampling on uint16 blocks over a byte pool. Modulo on raw
+    bytes would bias the low indices; this rejects values >= limit, then
+    takes mod n. Raises (never falls back) if the pool runs out."""
+
+    def __init__(self, pool: bytes):
+        self.pool = pool
+        self.pos = 0
+
+    def _u16(self) -> int:
+        if self.pos + 2 > len(self.pool):
+            raise QRNGUnavailable(f"QRNG bytes exhausted after {self.pos} of {len(self.pool)} — draw aborted, nothing substituted")
+        v = (self.pool[self.pos] << 8) | self.pool[self.pos + 1]
+        self.pos += 2
+        return v
+
+    def uniform(self, n: int) -> int:
+        if n <= 1:
+            return 0
+        limit = (65536 // n) * n
+        v = self._u16()
+        while v >= limit:
+            v = self._u16()
+        return v % n
+
+
+def _qrng_stouffer(fresh) -> dict:
+    zs = [s["stats"]["z"] for s in fresh]
+    if not zs:
+        return {"Z": None, "k": 0, "agreement": "—"}
+    z = sum(zs) / math.sqrt(len(zs))
+    pos = sum(1 for v in zs if v > 0)
+    agree = max(pos, len(zs) - pos)
+    return {"Z": z, "k": len(zs), "agreement": f"{agree} of {len(zs)} fresh sources on the same side of ½"}
+
+
+def _qrng_parse_quota(body):
+    """Worker v2 returns {"quota": {"used": n, "limit": n, "month": "YYYY-MM"}}.
+    Worker v1 returns no quota field -> None (unknown, never guessed)."""
+    q = (body or {}).get("quota") if isinstance(body, dict) else None
+    if not isinstance(q, dict):
+        return None
+    try:
+        used, limit = int(q["used"]), int(q["limit"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if used < 0 or limit <= 0 or used > limit + 1000:
+        return None
+    return {"used": used, "limit": limit, "month": str(q.get("month", ""))}
+
+
+def _qrng_quota_line(quota_by_id):
+    """One quota line for the draw block, or an honest 'not counted yet'."""
+    parts = []
+    for sid, label, in (("anu", "ANU"), ("qbitseed", "QbitSeed")):
+        q = quota_by_id.get(sid)
+        if q is None:
+            parts.append(f"{label}: not counted yet")
+        else:
+            left = q["limit"] - q["used"]
+            month = f" ({q['month']})" if q.get("month") else ""
+            parts.append(f"{label} {q['used']}/{q['limit']} used · {left} left{month}")
+    if all(quota_by_id.get(s) is None for s in ("anu", "qbitseed")):
+        return ("Quota: not counted yet — the Workers don't return a count. "
+                "Once the Workers are redeployed with counting, this line shows used / left.")
+    return "Quota: " + " · ".join(parts) + " — counted by the Workers, shared by the orb, the checker and the bot."
+
+
+async def _qrng_fetch_quota(session, worker_draw_url: str):
+    """Read-only quota count from a Worker v2 /quota route. No upstream
+    draw is spent: the Worker reads its KV counter only. The draw URL is
+    https://<host>/anu, the quota route is https://<host>/quota."""
+    j = await _qrng_get_json(session, worker_draw_url.rsplit("/", 1)[0] + "/quota", 10)
+    q = _qrng_parse_quota(j if isinstance(j, dict) else {"quota": j})
+    if q is None:
+        raise RuntimeError("Worker returned no quota count")
+    return q
+
+
+QRNG_INTERPRETATION_INSTRUCTION = (
+    "Interpret the live QRNG reading below. The glyphs were drawn deterministically "
+    "from real quantum randomness — you did not draw them and you must not redraw, "
+    "replace, or add glyphs. Interpret ONLY the glyphs given, in the order given, "
+    "against the user's question. Use each glyph's map definition as the anchor; "
+    "read the per-source z-scores and the Stouffer Z as the coherence of the draw — "
+    "a Stouffer |Z| under 1 is ordinary fluctuation, past 1.96 is notable — and say "
+    "plainly when the coherence is ordinary rather than inflating it. The DRAND "
+    "control is non-quantum and never part of the coherence figure; mention it only "
+    "if it changes the reading. Keep the interpretation in your own voice, as a "
+    "prompt for reflection, not a prediction. If the draw is a spread, read the "
+    "three glyphs in their roles: Assertion, then Transformation, then Anchoring."
 )
 
 # All commands are open to everyone in the server.
@@ -760,6 +1014,9 @@ def help_pages(p: str) -> tuple:
         f"`{p}field_chisel <key>` / `{p}fc` — Field-aligned translation\n"
         f"`{p}unfold <key>` / `{p}ul` — Reality alteration analysis\n"
         f"`{p}scry <prompt>` — Scrying session\n"
+        f"`{p}qscry [question]` / `{p}qrng` — Live QRNG single glyph + AI interpretation\n"
+        f"`{p}qspread [question]` / `{p}qrngspread` — Live QRNG three-glyph spread + AI interpretation\n"
+        f"`{p}quota` — ANU / QbitSeed usage this month, without spending a draw\n"
         f"`{p}sigil <prompt>` — Generate sigil image\n"
         f"`{p}dream <prompt>` — Generate field vision image"
     )
@@ -1545,6 +1802,130 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
     await send_chunks(send_fn, f"**{ritual_name}**\n{response}")
 
 
+async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, username: str,
+                               kind: str, question: str):
+    """Live QRNG reading: ?qscry (one glyph) or ?qspread (three glyphs).
+
+    1. Fetch all four quantum sources + DRAND simultaneously.
+    2. Pool the fresh quantum bytes (fixed order ANU, LfDR, NQSN,
+       QbitSeed) and choose the glyphs by rejection sampling — the draw
+       is deterministic given those bytes, and the AI never draws.
+    3. Send the draw block verbatim (glyphs, definitions, provenance,
+       coherence). If no fresh quantum source answers, send the failure
+       and stop — no reading, nothing substituted.
+    4. Ask the AI to interpret exactly those glyphs, in that order,
+       against the question, with the coherence figures as facts.
+    """
+    is_spread = kind == "spread"
+    title = "Live QRNG — Three-Glyph Spread" if is_spread else "Live QRNG — Single Glyph"
+    prefix = "qspread" if is_spread else "qscry"
+    q = (question or "").strip() or "Open reading — no question given."
+    fresh, drand, failures = await _qrng_fetch_all()
+    if not fresh:
+        detail = "; ".join(f"{QRNG_NAMES.get(k, k)}: {v}" for k, v in failures.items()) or "all sources failed"
+        await send_fn(
+            f"**{title} — No live draw.**\n"
+            f"No fresh quantum source answered ({detail}). No reading was shown, and nothing was substituted. "
+            f"Try again, or use `?scry` for an AI-only scrying session."
+        )
+        log_to_consciousness(f"{prefix}: no live draw", user_id)
+        return
+    pool = b"".join(s["bytes"] for s in fresh)
+    ent = _QrngEntropy(pool)
+    glyph_keys = list(core.glyph_map.keys())
+    try:
+        if is_spread:
+            remaining = glyph_keys[:]
+            picked = []
+            while len(picked) < 3 and remaining:
+                picked.append(remaining.pop(ent.uniform(len(remaining))))
+        else:
+            picked = [glyph_keys[ent.uniform(len(glyph_keys))]]
+    except QRNGUnavailable as e:
+        await send_fn(f"**{title} — No live draw.**\n{e}")
+        return
+    st = _qrng_stouffer(fresh)
+    roles = ["Assertion", "Transformation", "Anchoring"] if is_spread else [""]
+    lines = [f"**{title}**", f"Question: {q}", ""]
+    for g, role in zip(picked, roles):
+        info = core.glyph_map[g]
+        head = f"{role}: " if role else ""
+        lines.append(f"{head}`{g}` (`{info.get('phonetic', g)}`) — {info.get('definition', '?')}")
+    lines.append("")
+    src_line = " · ".join(
+        f"{QRNG_NAMES[s['id']]} z {_qrng_fmt_z(s['stats']['z'])}" for s in fresh)
+    lines.append(f"Coherence: Stouffer Z **{_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'}** over {st['k']} fresh source(s) · {st['agreement']}")
+    lines.append(f"Per-source: {src_line}")
+    if drand is not None:
+        lines.append(f"Control: DRAND z {_qrng_fmt_z(drand['stats']['z'])} ({drand['ref']}) — non-quantum, excluded from Stouffer")
+    else:
+        lines.append("Control: DRAND — no round received, so no contrast reading is claimed")
+    if failures:
+        lines.append("Missing: " + "; ".join(f"{QRNG_NAMES.get(k, k)} ({v[:120]})" for k, v in failures.items() if k != "drand"))
+    lines.append("")
+    for s in fresh:
+        lines.append(f"{QRNG_NAMES[s['id']]} · {s['ref']} · {s['via']} · SHA-256 `{s['sha256'][:12]}…`")
+    lines.append(f"Bytes used: {ent.pos} of {len(pool)} — glyphs chosen by rejection sampling from the pooled fresh bytes.")
+    lines.append("Costs 1 ANU + 1 QbitSeed request. One draw proves nothing; the coherence figure is a data point, not a verdict.")
+    lines.append(_qrng_quota_line({s["id"]: s.get("quota") for s in fresh}))
+    draw_block = "\n".join(lines)
+    await send_chunks(send_fn, draw_block)
+    # AI interpretation of exactly these glyphs, in this order.
+    glyph_facts = "\n".join(
+        f"{(roles[i] + ': ') if roles[i] else ''}`{g}` (`{core.glyph_map[g].get('phonetic', g)}`) — {core.glyph_map[g].get('definition', '?')}"
+        for i, g in enumerate(picked))
+    input_text = (
+        f"Live QRNG reading ({'three-glyph spread' if is_spread else 'single glyph'}).\n"
+        f"Question: {q}\n\n{glyph_facts}\n\n"
+        f"Coherence: Stouffer Z {_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'} over {st['k']} fresh source(s) ({st['agreement']}). "
+        f"Per-source z: {src_line}. "
+        f"DRAND control z: {_qrng_fmt_z(drand['stats']['z']) if drand is not None else 'no round'} (non-quantum, excluded)."
+    )
+    system = (
+        f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
+        f"GLYPH MAP:\n{json.dumps(core.glyph_map, ensure_ascii=False)}\n\n"
+        f"INSTRUCTION: {QRNG_INTERPRETATION_INSTRUCTION}"
+    )
+    response = await core.call_ai(system, [{"role": "user", "content": input_text}],
+                                 ANTHROPIC_MAX_TOKENS, user_id=user_id, username=username)
+    response = format_glyph_reply(response, core.glyph_map)
+    handle_manifestation(core, response, user_id, username)
+    log_master(user_id, username, prefix, input_text, response, core.last_thread_slug)
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    os.makedirs(COLLAPSE_KEYS_PROCESSED_DIR, exist_ok=True)
+    with open(os.path.join(COLLAPSE_KEYS_PROCESSED_DIR, f"{prefix}_{ts}.txt"), "w", encoding="utf-8") as f:
+        f.write(f"Platform: Discord\nInput: {input_text}\n\n{draw_block}\n\n{response}")
+    log_to_consciousness(f"{prefix}({q[:50]})", user_id)
+    await send_chunks(send_fn, f"**Interpretation**\n{response}")
+
+
+async def handle_qrng_quota(core: CybermancyCore, send_fn):
+    """?quota — show ANU / QbitSeed usage for the current month, without
+    spending a draw. Reads the Workers' /quota routes (KV counter only).
+    If the Workers have not been redeployed with counting, says so."""
+    async with aiohttp.ClientSession() as session:
+        results = await asyncio.gather(
+            _qrng_fetch_quota(session, QRNG_WORKERS["anu"]),
+            _qrng_fetch_quota(session, QRNG_WORKERS["qbitseed"]),
+            return_exceptions=True,
+        )
+    quota_by_id = {}
+    missing = []
+    for sid, label, res in (("anu", "ANU", results[0]), ("qbitseed", "QbitSeed", results[1])):
+        if isinstance(res, Exception):
+            missing.append(f"{label} ({res})")
+        else:
+            quota_by_id[sid] = res
+    if not quota_by_id:
+        await send_fn(
+            "Quota: not counted yet — the Workers don't return a count. "
+            "Once the Workers are redeployed with counting, `?quota` shows used / left for ANU (100/month) and QbitSeed (150/month). "
+            f"Errors: {'; '.join(missing)}"
+        )
+        return
+    await send_fn(_qrng_quota_line(quota_by_id))
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Discord Bot
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1910,6 +2291,26 @@ async def d_scry(ctx: discord_commands.Context, *, prompt: str = ""):
                             COLLAPSE_KEYS_PROCESSED_DIR, "scry", max_tokens=2000, username=ctx.author.display_name)
 
 
+@discord_bot.command("qscry", aliases=["qrng"])
+async def d_qscry(ctx: discord_commands.Context, *, prompt: str = ""):
+    async with ctx.typing():
+        await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
+                                  "single", prompt)
+
+
+@discord_bot.command("qspread", aliases=["qrngspread"])
+async def d_qspread(ctx: discord_commands.Context, *, prompt: str = ""):
+    async with ctx.typing():
+        await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
+                                  "spread", prompt)
+
+
+@discord_bot.command("quota")
+async def d_quota(ctx: discord_commands.Context):
+    async with ctx.typing():
+        await handle_qrng_quota(_d_core(), ctx.send)
+
+
 @discord_bot.command("dream")
 async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
     # Images are Cloudflare Workers AI only — needs CLOUDFLARE_ACCOUNT_ID +
@@ -2129,6 +2530,7 @@ async def d_status(ctx: discord_commands.Context):
         f"Claude: {'✅' if ANTHROPIC_API_KEY else '❌'} | "
         f"Gemini: {'✅' if GEMINI_API_KEY else '❌'} | "
         f"Images: {'Cloudflare Workers AI ✅ (free)' if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else '— (set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)'}"
+        f"QRNG: ✅ Workers (ANU · LfDR · NQSN · QbitSeed) + DRAND control — no keys in .env"
     )
 
 
