@@ -14,6 +14,20 @@ here on.
 
 - Nothing yet.
 
+## [1.3.2] - 2026-11-29
+
+- **A glyph added or removed now reaches the AI immediately.**
+  `?glyph_add` updated the map on disk, but no thread was told — so a
+  thread kept answering from the system it got when it started, which
+  lacked the new glyph, and Qwen said it did not exist (while `?map`
+  and `?status`, which read the live map, showed it). `?glyph_add`
+  and `?glyph_remove` now flag every thread for a full-system refresh,
+  the same mechanism `?reload` uses, so the new map is re-injected on
+  every user's next message instead of waiting for their next 10-turn
+  refresher. Verified against a mock AnythingLLM server: after adding
+  a glyph mid-thread, the next message carries the full system with
+  the new glyph in it; removing one does the same without it.
+
 ## [1.3.1] - 2026-11-29
 
 - **Quota is now shown with every live reading, and `?quota` shows it without
