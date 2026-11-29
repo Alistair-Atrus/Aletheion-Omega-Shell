@@ -14,6 +14,93 @@ here on.
 
 - Nothing yet.
 
+## [1.3.1] - 2026-11-29
+
+- **Quota is now shown with every live reading, and `?quota` shows it without
+  spending a draw.** The draw block ends with e.g. `Quota: ANU 12/100 used ·
+  88 left (2026-11) · QbitSeed 9/150 used · 141 left (2026-11) — counted by
+  the Workers, shared by the orb, the checker and the bot.` `?quota` reads
+  the same counts from the Workers' `/quota` routes, which only read a
+  counter — no upstream draw is spent.
+- **Why the Workers count, not the providers or the bot.** Neither ANU nor
+  QbitSeed publishes a usage API: ANU's draw response carries only
+  `success` + `data`, QbitSeed's only the draw + certificate, and both
+  dashboards are browser-session only. A bot-local count was rejected —
+  it would miss every orb and checker draw and undercount. The Workers are
+  the one choke point all three apps share, so Worker v2 counts successful
+  draws in a Cloudflare KV namespace, keyed by UTC month
+  (`anu:YYYY-MM`, `qbitseed:YYYY-MM`), and returns the count in the draw
+  response. The month key resets the count by itself on the 1st. Only
+  successful draws are counted; a failed upstream call, a stale NQSN
+  pulse, or a non-quantum QbitSeed draw never increments it.
+- **No invented numbers.** If the Workers ever stop returning a quota
+  field, the bot says `Quota: not counted yet` — it never guesses. The
+  count started at 0 when v2 was deployed: draws before that are not in
+  it, so November is "since v2 deployed" and the count is exact from
+  December on, unless the current month's dashboard count is seeded into
+  KV by hand first.
+- Worker v2 deployed and verified live 2026-11-29 (ANU version b4d15136,
+  QbitSeed version 90e4b98a, KV namespace `qrng-quota`): one live draw
+  each returned the quota in the response (ANU used 2, QbitSeed used 1,
+  ibm_quantum) and `/quota` then read the same, so counting increments
+  exactly once per successful draw. Verified in the bot with live Worker
+  payloads replayed through the real fetch code: quota objects parse and
+  render as `12/100 · 88 left` and `9/150 · 141 left`; `?quota` returns
+  the same line without a draw; with v1 payloads (no quota field) both
+  the draw block and `?quota` say "not counted yet"; malformed and
+  negative quota values are rejected. Worker v2 files pass `node --check`.
+
+## [1.3.0] - 2026-11-29
+
+- **Live QRNG readings: `?qscry` and `?qspread`.** Two new commands, open to
+  everyone. `?qscry [question]` (alias `?qrng`) draws one glyph; `?qspread
+  [question]` (alias `?qrngspread`) draws three, in the roles Assertion,
+  Transformation, Anchoring. The question is optional — with none, it is an
+  open reading. Both are listed in `?help` and `?status` now shows the QRNG
+  line.
+- **All four quantum sources are fetched simultaneously** (`asyncio.gather`)
+  through the same Cloudflare Worker proxies as the QRNG Coherence Checker
+  v0.4.0 and the QRNG Scrying Orb v0.8.0 — ANU, LfDR, NQSN, QbitSeed — plus
+  the DRAND control in parallel. No keys are pasted into `bot.py` or needed
+  in `.env`: the Workers hold the ANU / QbitSeed keys as Cloudflare secrets
+  server-side. The fresh bytes are pooled in fixed order (ANU, LfDR, NQSN,
+  QbitSeed) and the glyphs are chosen by rejection sampling on uint16
+  blocks, the same rule as the orb — never modulo, never `random`. DRAND is
+  never pooled and never enters Stouffer. A stale NQSN pulse (>2 min) is
+  excluded; a QbitSeed draw counts only when its source is `ibm_quantum`.
+- **The draw is sent before the AI speaks, verbatim.** The first message is
+  the deterministic draw: glyph(s) with phonetic and map definition,
+  Stouffer Z over the fresh sources, per-source z, DRAND contrast, a SHA-256
+  per source, bytes used, and which sources were missing. The AI then
+  interprets exactly those glyphs, in that order, against the question — it
+  is told the glyphs were drawn for it, must not redraw, replace, or add
+  any, and must say plainly when the coherence is ordinary. The
+  interpretation goes through the caller's own AnythingLLM thread, like any
+  ritual, and is formatted and manifestation-scanned the same way; the draw
+  + interpretation are saved under `collapse_keys/processed/` as
+  `qscry_*.txt` / `qspread_*.txt`.
+- **No fake draws.** If no fresh quantum source answers, the command says
+  so, names the failing sources, shows no reading, and never calls the AI.
+  Each reading costs 1 ANU + 1 QbitSeed request — the same quota the orb
+  and the checker draw from.
+- **Correction:** the header comment in `bot.py` said the glyph map held
+  138 glyphs; `glyph_map.json` holds 139, including ᴹ (Aum). The comment
+  now says 139.
+- Verified against the runtime path with the real glyph map: both commands
+  register with their aliases; rejection sampling rejects 0xFFFF for n=139
+  and takes the next uint16; with live Worker payloads replayed through the
+  real fetch code, all four sources come back fresh with DRAND, Stouffer
+  +2.03 over 4 sources, a single draw of Δ₉ (nind) and a spread of Δ₉,
+  𒍣 (klah), ⬤ (fullh) — distinct, in role order — and the AI input
+  contains exactly the drawn glyphs; with all sources down, the failure
+  message is sent and the AI is never called. One honest limit: the live
+  fetch could not be run end-to-end from this VM — its aiohttp cannot do
+  TLS through this VM's egress proxy (even example.com fails the same way),
+  while the same Worker URLs answer curl and a real browser — so the live
+  draw still needs one confirmation on Alistair's PC, where the bot already
+  runs aiohttp against AnythingLLM directly. Run `?qscry` there after
+  restarting and check the draw block before calling it done.
+
 ## [1.2.5] - 2026-11-28
 
 - **Rituals can manifest lore now.** The MANIFEST PROTOCOL lives in
