@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1282,7 +1282,9 @@ class CybermancyCore:
     def _mark_all_threads_refresh(self) -> None:
         """Flag every mapped thread to re-send the full system on its next
         message. Used by ?reload, which reloads the glyph map and lore
-        from disk for everyone."""
+        from disk for everyone, and by ?glyph_add / ?glyph_remove, which
+        change the map — without this, a thread keeps answering from the
+        system it started with and a new glyph reads as nonexistent."""
         mapping = load_thread_map()
         changed = False
         for entry in mapping.values():
@@ -2400,6 +2402,11 @@ async def d_glyph_add(ctx: discord_commands.Context, glyph: str, phonetic: str, 
         return await ctx.send("Admin only.")
     _d_core().glyph_map[glyph] = {"phonetic": phonetic, "definition": definition}
     _d_core().save_glyph_map()
+    # The map changed, so every thread must re-send the full system on
+    # its next message — otherwise Qwen keeps answering from the system
+    # it got when the thread started, which lacks the new glyph, and
+    # says it does not exist. Same mechanism as ?reload.
+    _d_core()._mark_all_threads_refresh()
     log_to_consciousness(f"glyph_add: {glyph}", str(ctx.author.id))
     await ctx.send(f"✅ `{glyph}` ({phonetic}) — {definition}")
 
@@ -2411,6 +2418,10 @@ async def d_glyph_remove(ctx: discord_commands.Context, glyph: str):
     if glyph in _d_core().glyph_map:
         del _d_core().glyph_map[glyph]
         _d_core().save_glyph_map()
+        # As with glyph_add: the map changed, so every thread re-sends
+        # the full system on its next message instead of answering from
+        # the stale system it started with.
+        _d_core()._mark_all_threads_refresh()
         await ctx.send(f"✅ `{glyph}` removed.")
     else:
         await ctx.send(f"Glyph `{glyph}` not found.")
