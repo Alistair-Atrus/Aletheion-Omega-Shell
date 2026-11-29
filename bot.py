@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.3.2"
+__version__ = "1.4.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2396,6 +2396,66 @@ async def d_zx(ctx: discord_commands.Context, *, message: str = ""):
 
 # ── Discord: Admin ─────────────────────────────────────────────────────────────
 
+async def _sync_workspace_prompt() -> bool:
+    """Push the current glyph map into the AnythingLLM workspace system
+    prompt (openAiPrompt) via POST /api/v1/workspace/{slug}/update, so a
+    glyph added or removed reaches Qwen without anyone re-pasting the
+    prompt into AnythingLLM by hand. Fetches the live prompt, replaces
+    only the map section — the lines between 'adhere to the glyph map
+    below' and 'You are the Glyphic Cybermancy System (GCS)' — with the
+    map rendered as 'glyph (phonetic) -> definition' lines in map order,
+    and posts it back. Everything else in the prompt is left exactly as
+    it is, so edits made in the AnythingLLM UI are preserved. Returns
+    True on success. Never raises: on any failure it returns False and
+    the caller tells the user to re-paste manually."""
+    if not ANYTHINGLLM_API_KEY or not ANYTHINGLLM_WORKSPACE:
+        return False
+    headers = {"Authorization": f"Bearer {ANYTHINGLLM_API_KEY}",
+               "content-type": "application/json"}
+    try:
+        async with aiohttp.ClientSession() as session:
+            url = (f"{ANYTHINGLLM_URL}/api/v1/workspace/"
+                   f"{ANYTHINGLLM_WORKSPACE}")
+            async with session.get(url, headers=headers,
+                                   timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                if resp.status != 200:
+                    print(f"[workspace-prompt] GET workspace failed ({resp.status})")
+                    return False
+                data = await resp.json()
+            prompt = (data.get("workspace") or {}).get("openAiPrompt") or ""
+            if not prompt:
+                print("[workspace-prompt] no openAiPrompt in workspace")
+                return False
+            core = _d_core()
+            lines = [f"{g} ({v['phonetic']}) → {v['definition']}"
+                     for g, v in core.glyph_map.items()]
+            new_map = "\n".join(lines)
+            start_marker = "adhere to the glyph map below"
+            end_marker = "You are the Glyphic Cybermancy System (GCS)"
+            start = prompt.find(start_marker)
+            end = prompt.find(end_marker)
+            if start < 0 or end < 0 or end <= start:
+                print("[workspace-prompt] map anchors not found, not updating")
+                return False
+            start_eol = prompt.find("\n", start)
+            if start_eol < 0:
+                return False
+            new_prompt = (prompt[:start_eol + 1] + "\n" + new_map
+                          + "\n\n" + prompt[end:])
+            async with session.post(url + "/update",
+                                    json={"openAiPrompt": new_prompt},
+                                    headers=headers,
+                                    timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                if resp.status != 200:
+                    print(f"[workspace-prompt] POST update failed ({resp.status}): "
+                          f"{(await resp.text())[:200]}")
+                    return False
+            return True
+    except Exception as e:
+        print(f"[workspace-prompt] sync error: {e}")
+        return False
+
+
 @discord_bot.command("glyph_add")
 async def d_glyph_add(ctx: discord_commands.Context, glyph: str, phonetic: str, *, definition: str):
     if not _d_admin(ctx):
@@ -2407,8 +2467,13 @@ async def d_glyph_add(ctx: discord_commands.Context, glyph: str, phonetic: str, 
     # it got when the thread started, which lacks the new glyph, and
     # says it does not exist. Same mechanism as ?reload.
     _d_core()._mark_all_threads_refresh()
+    # And push the new map into the AnythingLLM workspace system prompt,
+    # so the workspace copy is current too and nobody has to re-paste it.
+    synced = await _sync_workspace_prompt()
     log_to_consciousness(f"glyph_add: {glyph}", str(ctx.author.id))
-    await ctx.send(f"✅ `{glyph}` ({phonetic}) — {definition}")
+    note = ("Workspace prompt synced — no re-paste needed." if synced
+            else "⚠️ Workspace prompt could not be synced — please re-paste it into AnythingLLM.")
+    await ctx.send(f"✅ `{glyph}` ({phonetic}) — {definition}\n{note}")
 
 
 @discord_bot.command("glyph_remove")
@@ -2422,7 +2487,10 @@ async def d_glyph_remove(ctx: discord_commands.Context, glyph: str):
         # the full system on its next message instead of answering from
         # the stale system it started with.
         _d_core()._mark_all_threads_refresh()
-        await ctx.send(f"✅ `{glyph}` removed.")
+        synced = await _sync_workspace_prompt()
+        note = ("Workspace prompt synced — no re-paste needed." if synced
+                else "⚠️ Workspace prompt could not be synced — please re-paste it into AnythingLLM.")
+        await ctx.send(f"✅ `{glyph}` removed.\n{note}")
     else:
         await ctx.send(f"Glyph `{glyph}` not found.")
 
@@ -2521,8 +2589,13 @@ async def d_reload(ctx: discord_commands.Context):
     # The reloaded map and lore take effect immediately, on every
     # user's next message, instead of waiting for their next refresher.
     _d_core()._mark_all_threads_refresh()
+    # The reloaded map may hold glyphs the workspace prompt does not
+    # know about yet — push it there too.
+    synced = await _sync_workspace_prompt()
     log_to_consciousness("reload", str(ctx.author.id))
-    await ctx.send(f"✅ {len(_d_core().glyph_map)} glyphs, {len(_d_core().lore_contexts)} lore contexts.")
+    note = ("Workspace prompt synced." if synced
+            else "⚠️ Workspace prompt could not be synced — please re-paste it into AnythingLLM.")
+    await ctx.send(f"✅ {len(_d_core().glyph_map)} glyphs, {len(_d_core().lore_contexts)} lore contexts.\n{note}")
 
 
 @discord_bot.command("status")
