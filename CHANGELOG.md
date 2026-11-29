@@ -14,6 +14,28 @@ here on.
 
 - Nothing yet.
 
+## [1.4.0] - 2026-11-29
+
+- **The workspace system prompt now updates itself when the map
+  changes — no more manual re-paste.** A glyph added or removed
+  reached the bot's injected map (v1.3.2) but not the AnythingLLM
+  workspace system prompt, which is a separate copy that had to be
+  re-pasted into AnythingLLM by hand every time. `?glyph_add`,
+  `?glyph_remove` and `?reload` now push the current map into the
+  workspace prompt via the AnythingLLM API (`POST
+  /api/v1/workspace/{slug}/update`, `openAiPrompt`): the bot fetches
+  the live prompt, replaces only the map section — the lines between
+  'adhere to the glyph map below' and 'You are the Glyphic Cybermancy
+  System (GCS)' — with the map rendered as 'glyph (phonetic) →
+  definition' lines in map order, and posts it back. Everything else
+  in the prompt is left exactly as it is, so edits made in the
+  AnythingLLM UI are preserved. Each command reports whether the sync
+  worked; if AnythingLLM is unreachable or the anchors are missing,
+  it says so and the manual re-paste is the fallback. Verified
+  against a mock AnythingLLM server: adding a glyph posts a prompt
+  with the new line appended and the rest of the prompt untouched,
+  and a failed fetch leaves the command working with a warning.
+
 ## [1.3.2] - 2026-11-29
 
 - **A glyph added or removed now reaches the AI immediately.**
