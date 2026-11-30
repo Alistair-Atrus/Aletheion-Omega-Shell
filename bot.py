@@ -556,7 +556,7 @@ QRNG_INTERPRETATION_INSTRUCTION = (
     "a Stouffer |Z| under 1 is ordinary fluctuation, past 1.96 is notable — and say "
     "plainly when the coherence is ordinary rather than inflating it. Read the "
     "imprint factor the same way — 1.00 means no imprint, lower means stronger — "
-    "and note that α is measured against the user's baseline field read. The DRAND "
+    "and note that the shift is measured against the user's baseline field read. The DRAND "
     "control is non-quantum and never part of the coherence figure; mention it only "
     "if it changes the reading. Keep the interpretation in your own voice, as a "
     "prompt for reflection, not a prediction. If the draw is a spread, read the "
@@ -1964,7 +1964,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         f"{QRNG_NAMES[s['id']]} z {_qrng_fmt_z(s['stats']['z'])}" for s in fresh)
     lines.append(f"Coherence: Stouffer Z **{_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'}** over {st['k']} fresh source(s) · {st['agreement']}")
     if imp is not None:
-        lines.append(f"Imprint: **{imp['factor']:.3f}** (Ω {imp['omega']:.2f}, α {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])}) — 1.00 means no imprint, lower means stronger")
+        lines.append(f"Imprint: **{imp['factor']:.3f}** (coherence {imp['omega']:.2f}, shift {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])}) — 1.00 means no imprint, lower means stronger")
     lines.append(f"Per-source: {src_line}")
     if drand is not None:
         lines.append(f"Control: DRAND z {_qrng_fmt_z(drand['stats']['z'])} ({drand['ref']}) — non-quantum, excluded from Stouffer")
@@ -1990,7 +1990,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         f"Coherence: Stouffer Z {_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'} over {st['k']} fresh source(s) ({st['agreement']}). "
         f"Per-source z: {src_line}. "
         f"DRAND control z: {_qrng_fmt_z(drand['stats']['z']) if drand is not None else 'no round'} (non-quantum, excluded)."
-        + (f" Imprint factor {imp['factor']:.3f} (Ω {imp['omega']:.2f}, α {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])})."
+        + (f" Imprint factor {imp['factor']:.3f} (coherence {imp['omega']:.2f}, shift {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])})."
            if imp is not None else "")
     )
     system = (
