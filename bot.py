@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -133,6 +133,13 @@ CONSCIOUSNESS_LOG           = os.path.join(ARCHIVES_DIR, "consciousness.log")
 # Per-Discord-user AnythingLLM thread map (user_id -> thread slug).
 # Runtime state on the bot's PC only — never committed (see .gitignore).
 THREADS_FILE                = os.path.join(BASE_DIR, "threads.json")
+# Per-Discord-user QRNG baseline (user_id -> {"stouffer", "captured"}).
+# A rest-field read taken silently before a focus draw, so the imprint's
+# α is always measured. Runtime state — never committed (see .gitignore).
+QRNG_BASELINES_FILE         = os.path.join(BASE_DIR, "qrng_baselines.json")
+# A baseline older than this is stale and is re-captured silently on
+# the next QRNG reading (one extra field read, about one a day of use).
+QRNG_BASELINE_MAX_AGE_S     = 24 * 3600
 # Master log: every AI turn, all users, one JSON line each, in order.
 # This is the backend master view — AnythingLLM itself has no aggregate
 # thread, so the bot keeps the complete record here. Admin-only file.
@@ -444,6 +451,59 @@ def _qrng_stouffer(fresh) -> dict:
     return {"Z": z, "k": len(zs), "agreement": f"{agree} of {len(zs)} fresh sources on the same side of ½"}
 
 
+def _qrng_fmt_age(age_s: float) -> str:
+    """Baseline age for the draw block: 'just now', '12m ago', '2h ago'."""
+    if age_s < 60:
+        return "just now"
+    if age_s < 3600:
+        return f"{int(age_s // 60)}m ago"
+    if age_s < 86400:
+        return f"{int(age_s // 3600)}h ago"
+    return f"{int(age_s // 86400)}d ago"
+
+
+def _qrng_imprint(st, baseline) -> dict | None:
+    """Imprint readout for a live QRNG draw — bleumagma's equation,
+    Ψ′ = Ψ·e^(−α·Ω), as the orb's v0.11.0 maps it: Ω is the field's
+    measured coherence in the window, |Stouffer Z|; α is the
+    baseline→focus shift, |focus Stouffer − baseline Stouffer|, so it
+    is always measured, never assumed. `baseline` is
+    {"stouffer": float, "age_s": float} from the user's stored baseline
+    (see _qrng_capture_baseline). Returns None when there is no
+    Stouffer Z or no baseline, so no number is invented. 1.00 means
+    no imprint; lower means stronger."""
+    z = st.get("Z")
+    if z is None or not baseline:
+        return None
+    omega = abs(z)
+    alpha = abs(z - baseline["stouffer"])
+    return {"omega": omega, "alpha": alpha, "measured": True,
+            "factor": math.exp(-alpha * omega),
+            "baseline_age_s": baseline.get("age_s", 0)}
+
+
+async def _qrng_capture_baseline(user_id: str):
+    """Silently take one field read and store its Stouffer Z as this
+    user's QRNG baseline. No glyphs, no message — the baseline is a
+    rest-field read taken before the focus draw, so the imprint's α is
+    always measured. Returns {"stouffer": Z, "age_s": 0} or None if no
+    fresh source answered (the reading then hides the imprint rather
+    than assuming a number, and the next reading retries the capture)."""
+    fresh_b, _, _ = await _qrng_fetch_all()
+    if not fresh_b:
+        return None
+    st_b = _qrng_stouffer(fresh_b)
+    if st_b["Z"] is None:
+        return None
+    baselines = load_qrng_baselines()
+    baselines[str(user_id)] = {
+        "stouffer": st_b["Z"],
+        "captured": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+    save_qrng_baselines(baselines)
+    return {"stouffer": st_b["Z"], "age_s": 0}
+
+
 def _qrng_parse_quota(body):
     """Worker v2 returns {"quota": {"used": n, "limit": n, "month": "YYYY-MM"}}.
     Worker v1 returns no quota field -> None (unknown, never guessed)."""
@@ -494,7 +554,9 @@ QRNG_INTERPRETATION_INSTRUCTION = (
     "against the user's question. Use each glyph's map definition as the anchor; "
     "read the per-source z-scores and the Stouffer Z as the coherence of the draw — "
     "a Stouffer |Z| under 1 is ordinary fluctuation, past 1.96 is notable — and say "
-    "plainly when the coherence is ordinary rather than inflating it. The DRAND "
+    "plainly when the coherence is ordinary rather than inflating it. Read the "
+    "imprint factor the same way — 1.00 means no imprint, lower means stronger — "
+    "and note that α is measured against the user's baseline field read. The DRAND "
     "control is non-quantum and never part of the coherence figure; mention it only "
     "if it changes the reading. Keep the interpretation in your own voice, as a "
     "prompt for reflection, not a prediction. If the draw is a spread, read the "
@@ -536,6 +598,27 @@ def save_thread_map(mapping: Dict) -> None:
             json.dump(mapping, f, indent=2, ensure_ascii=False)
     except Exception as e:
         print(f"[threads] could not save thread map: {e}")
+
+
+def load_qrng_baselines() -> Dict:
+    """Discord user_id -> {"stouffer": float, "captured": ISO timestamp}
+    for the silent QRNG baseline. Tolerant load — a missing or corrupt
+    file just means the next reading captures a fresh baseline."""
+    try:
+        with open(QRNG_BASELINES_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_qrng_baselines(mapping: Dict) -> None:
+    try:
+        os.makedirs(BASE_DIR, exist_ok=True)
+        with open(QRNG_BASELINES_FILE, "w", encoding="utf-8") as f:
+            json.dump(mapping, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print(f"[qrng] could not save baseline map: {e}")
 
 
 def log_master(user_id: str, username: str, kind: str, input_text: str,
@@ -1822,6 +1905,28 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     title = "Live QRNG — Three-Glyph Spread" if is_spread else "Live QRNG — Single Glyph"
     prefix = "qspread" if is_spread else "qscry"
     q = (question or "").strip() or "Open reading — no question given."
+    # Baseline first: a rest-field read, so the imprint's α is measured
+    # rather than assumed. A stored baseline younger than a day is
+    # reused; otherwise one is captured silently now (one extra field
+    # read, about one a day of use). If the capture fails, the reading
+    # hides the imprint instead of inventing a number.
+    baselines = load_qrng_baselines()
+    entry = baselines.get(str(user_id))
+    baseline = None
+    if entry:
+        try:
+            captured_at = datetime.datetime.fromisoformat(
+                str(entry["captured"]).replace("Z", "+00:00"))
+            age_s = (datetime.datetime.now(datetime.timezone.utc) - captured_at).total_seconds()
+        except (ValueError, TypeError, KeyError):
+            age_s = float("inf")
+        if age_s <= QRNG_BASELINE_MAX_AGE_S:
+            try:
+                baseline = {"stouffer": float(entry["stouffer"]), "age_s": age_s}
+            except (ValueError, TypeError, KeyError):
+                baseline = None
+    if baseline is None:
+        baseline = await _qrng_capture_baseline(user_id)
     fresh, drand, failures = await _qrng_fetch_all()
     if not fresh:
         detail = "; ".join(f"{QRNG_NAMES.get(k, k)}: {v}" for k, v in failures.items()) or "all sources failed"
@@ -1847,6 +1952,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         await send_fn(f"**{title} — No live draw.**\n{e}")
         return
     st = _qrng_stouffer(fresh)
+    imp = _qrng_imprint(st, baseline)
     roles = ["Assertion", "Transformation", "Anchoring"] if is_spread else [""]
     lines = [f"**{title}**", f"Question: {q}", ""]
     for g, role in zip(picked, roles):
@@ -1857,6 +1963,8 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     src_line = " · ".join(
         f"{QRNG_NAMES[s['id']]} z {_qrng_fmt_z(s['stats']['z'])}" for s in fresh)
     lines.append(f"Coherence: Stouffer Z **{_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'}** over {st['k']} fresh source(s) · {st['agreement']}")
+    if imp is not None:
+        lines.append(f"Imprint: **{imp['factor']:.3f}** (Ω {imp['omega']:.2f}, α {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])}) — 1.00 means no imprint, lower means stronger")
     lines.append(f"Per-source: {src_line}")
     if drand is not None:
         lines.append(f"Control: DRAND z {_qrng_fmt_z(drand['stats']['z'])} ({drand['ref']}) — non-quantum, excluded from Stouffer")
@@ -1882,6 +1990,8 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         f"Coherence: Stouffer Z {_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'} over {st['k']} fresh source(s) ({st['agreement']}). "
         f"Per-source z: {src_line}. "
         f"DRAND control z: {_qrng_fmt_z(drand['stats']['z']) if drand is not None else 'no round'} (non-quantum, excluded)."
+        + (f" Imprint factor {imp['factor']:.3f} (Ω {imp['omega']:.2f}, α {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])})."
+           if imp is not None else "")
     )
     system = (
         f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
