@@ -22,10 +22,13 @@ here on.
   measured coherence in the window, |Stouffer Z|; α is the
   baseline→focus shift, |focus Stouffer − baseline Stouffer|; the
   imprint factor is e^(−α·Ω), shown as the factor with its values
-  (0.244, Ω 1.41, α 0.42 measured, baseline 2h ago) — the equation
-  itself is never shown in anything the bot posts. 1.00 means no
-  imprint, lower means stronger. α
-  is always measured, never assumed: the bot takes a silent baseline
+  (0.244, coherence 1.41, shift 0.42 measured, baseline 2h ago) —
+  the equation itself is never shown in anything the bot posts, and
+  the labels are words, not Greek letters, because Ω is a GCS glyph
+  (`om`) and showing the Ω character in front of the LLM risked it
+  reading the om glyph as a drawn glyph. 1.00 means no imprint,
+  lower means stronger. α is always measured, never assumed: the bot
+  takes a silent baseline
   field read before a focus draw when the user has none or theirs is
   older than a day — no glyphs, no message, one extra ANU + QbitSeed
   draw per baseline capture (about one a day of use), stored per user
@@ -37,7 +40,9 @@ here on.
   as the coherence. Verified against mock QRNG sources with known
   bytes: a first reading captures a baseline and shows a measured α,
   a fresh stored baseline is reused with no extra draw, a stale one
-  is re-captured, and a failed capture hides the imprint.
+  is re-captured, and a failed capture hides the imprint; the draw
+  block and the AI input carry `coherence` / `shift` and contain no
+  Ω, no α, and no equation.
 
 ## [1.4.0] - 2026-11-29
 
