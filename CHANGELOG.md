@@ -14,6 +14,31 @@ here on.
 
 - Nothing yet.
 
+## [1.4.1] - 2026-11-30
+
+- **Live QRNG readings now carry the imprint readout.** `?qscry` and
+  `?qspread` show an Imprint line beside the Coherence line, using
+  bleumagma's equation as the orb's v0.11.0 maps it: Ω is the field's
+  measured coherence in the window, |Stouffer Z|; α is the
+  baseline→focus shift, |focus Stouffer − baseline Stouffer|; the
+  imprint factor is e^(−α·Ω), shown as the factor with its values
+  (0.244, Ω 1.41, α 0.42 measured, baseline 2h ago) — the equation
+  itself is never shown in anything the bot posts. 1.00 means no
+  imprint, lower means stronger. α
+  is always measured, never assumed: the bot takes a silent baseline
+  field read before a focus draw when the user has none or theirs is
+  older than a day — no glyphs, no message, one extra ANU + QbitSeed
+  draw per baseline capture (about one a day of use), stored per user
+  in `cybermancy/qrng_baselines.json` (gitignored, runtime state).
+  The line hides itself when there is no Stouffer Z or the baseline
+  capture failed, rather than inventing a number, and the imprint
+  figures go into the AI interpretation input too, with the
+  interpretation instruction updated to read the factor the same way
+  as the coherence. Verified against mock QRNG sources with known
+  bytes: a first reading captures a baseline and shows a measured α,
+  a fresh stored baseline is reused with no extra draw, a stale one
+  is re-captured, and a failed capture hides the imprint.
+
 ## [1.4.0] - 2026-11-29
 
 - **The workspace system prompt now updates itself when the map
