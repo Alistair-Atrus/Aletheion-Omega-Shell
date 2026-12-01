@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.4.1"
+__version__ = "1.4.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2532,7 +2532,29 @@ async def _sync_workspace_prompt() -> bool:
                     print(f"[workspace-prompt] GET workspace failed ({resp.status})")
                     return False
                 data = await resp.json()
-            prompt = (data.get("workspace") or {}).get("openAiPrompt") or ""
+            # The API returns the workspace as a one-element LIST:
+            # {"workspace": [{... "openAiPrompt": ...}]} — not a dict.
+            # (Confirmed live: v1.4.0 assumed a dict and died with
+            # "'list' object has no attribute 'get'".) Accept that
+            # shape, a bare list, and a bare dict, and take the entry
+            # matching this slug.
+            if isinstance(data, list):
+                ws_list = data
+            elif isinstance(data, dict):
+                ws_list = data.get("workspace")
+                if isinstance(ws_list, dict):
+                    ws_list = [ws_list]
+                elif not isinstance(ws_list, list):
+                    ws_list = []
+            else:
+                ws_list = []
+            ws = next((w for w in ws_list
+                       if isinstance(w, dict)
+                       and w.get("slug") == ANYTHINGLLM_WORKSPACE),
+                      ws_list[0] if ws_list else {})
+            if not isinstance(ws, dict):
+                ws = {}
+            prompt = ws.get("openAiPrompt") or ""
             if not prompt:
                 print("[workspace-prompt] no openAiPrompt in workspace")
                 return False
