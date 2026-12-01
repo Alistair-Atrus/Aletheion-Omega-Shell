@@ -14,6 +14,24 @@ here on.
 
 - Nothing yet.
 
+## [1.5.0] - 2026-11-30
+
+Astrust's fine-tuning, ported from his original `bot_local.py` (the Stoat/Ollama build the current bot descends from only through a different branch). Four changes, all approved by Alistair and Astrust:
+
+- **Phonetic-first glyph format.** Glyphs are now written `` `phonetic` `glyph` (meaning) `` — e.g. `` `klar` `⋄` (clarity) `` — Astrust's format, in both prompt layers, in the bot's own renderings (`?map`, the QRNG draw block and its AI input), and in the local-model instruction blocks. The old glyph-first form is still normalised by the formatter when the model writes it.
+- **Correct-only formatter.** `format_glyph_reply()` was reworked to Astrust's philosophy: correct a wrong glyph when the phonetic is known (phonetic-keyed, like his `fix_glyph_pairs`); never delete anything; never touch a bare glyph standing alone in prose (a lone Ω or Θ stays exactly as written — it may be the Greek letter, not the glyph). An invented token is no longer dropped: with a phonetic given it becomes `[UNMAPPED]: [glyph] -> phonetic`, without one it is left as-is with an `[UNMAPPED]` marker. The shared phonetic `divi` (Φ and Ꞩ) stays excluded from phonetic-based correction. The Soulflight composite is still never broken apart.
+- **Deterministic `?gk` by number-picking.** The model no longer writes glyph characters for a key: it is given a numbered GLYPH INDEX (140 lines, built from the map at load) and outputs only a comma-separated list of numbers, then its interpretation. The code builds the key — raw glyph sequence, phonetic-first line, interpretation — validating bounds and deduplicating. If no valid numbers line comes back, it falls back to rebuilding from the glyphs the model wrote (`format_collapse_key_reply`, now phonetic-first). The index rides after the INSTRUCTION line, so it is sent on every `?gk` turn, thread turns included.
+- **Confirmation-gated manifests.** Auto-save is gone. A `[MANIFEST]` block is now staged in memory and shown as a preview (filename, first ~400 characters, overwrite warning) appended to the reply that carried it. Two new commands, open to everyone but only for your own pending manifest: `?m_save` saves it (owner stamp, lore reload, as before) and `?m_ignore` discards it. Nothing is written without the person's word; a restart drops anything still pending. The 400-character floor and the `.collapse`-only rule still apply — a below-floor fragment is dropped with no preview.
+- **Workspace prompt re-paste needed.** The format instruction lives in the workspace prompt itself, and `_sync_workspace_prompt()` only syncs the MAP section — so after installing 1.5.0, re-paste `anythingllm-system-prompt.md` into the AnythingLLM workspace once. The map sync is unaffected.
+
+## [1.4.3] - 2026-11-30
+
+- **Quota line shortened.** The draw block's Quota line no longer
+  ends with "— counted by the Workers, shared by the orb, the
+  checker and the bot." It now reads just the counts, e.g.
+  `Quota: ANU 12/100 used · 88 left (2026-11) · QbitSeed 5/150
+  used · 145 left (2026-11)`.
+
 ## [1.4.2] - 2026-11-30
 
 - **Workspace prompt sync actually works now.** v1.4.0's
