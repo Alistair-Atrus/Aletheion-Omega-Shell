@@ -14,6 +14,23 @@ here on.
 
 - Nothing yet.
 
+## [1.4.2] - 2026-11-30
+
+- **Workspace prompt sync actually works now.** v1.4.0's
+  `_sync_workspace_prompt()` assumed `GET /api/v1/workspace/{slug}`
+  returns `{"workspace": {...}}` — a dict. The API really returns
+  `{"workspace": [{...}]}` — a one-element **list** — so the sync
+  died live with `'list' object has no attribute 'get'` and every
+  `?reload` / `?glyph_add` / `?glyph_remove` warned instead of
+  syncing. The parser now takes the list entry matching the workspace
+  slug (falling back to the first element), and still accepts a bare
+  dict or a bare list, so the sync succeeds against the real shape.
+  Verified against a mock AnythingLLM server returning the real
+  list shape: the prompt posts back with the current 140-glyph map
+  and everything else byte-preserved. (The v1.4.0 mock had served
+  the assumed dict shape, which is why it passed and the live call
+  didn't — the mock now serves the real shape.)
+
 ## [1.4.1] - 2026-11-30
 
 - **Live QRNG readings now carry the imprint readout.** `?qscry` and
