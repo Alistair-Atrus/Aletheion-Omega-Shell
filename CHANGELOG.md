@@ -10,9 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## Unreleased
+## [1.5.1] - 2026-12-01
 
-- Nothing yet.
+- **Formatter: invented labels normalised.** The model sometimes attaches an invented label to a real phonetic instead of a glyph — "Deserialize (reso)" for Ӝ (reso), seen live 2026-12-01. No glyph character is present, so the formatter's pair steps never touched it. A new step (D3) normalises any plain word followed by a parenthesised known phonetic to the canonical `` `phonetic` `glyph` (meaning) `` pair, so the label cannot reach Discord. Numbers are excluded ("14 (pre)" is an index claim, left alone so a wrong number stays visible and checkable), as is the shared phonetic `divi` (Φ and Ꞩ), and a parenthesised token that is not a known phonetic is prose. If a (meaning) already follows the construction it is kept and no second one is appended.
+- **GK_INSTRUCTION: interpretation is prose only.** After the numbers line, the model writes a one-paragraph mythic interpretation in plain prose only — no re-listing the glyphs, no repeating the phonetic line, no labels or phonetics attached to glyphs. The formatter is the guarantee; the wording is the nudge.
+- **Workspace prompt re-paste needed.** The GK_INSTRUCTION wording lives in the workspace prompt itself, and `_sync_workspace_prompt()` only syncs the MAP section — so after installing 1.5.1, re-paste `anythingllm-system-prompt.md` into the AnythingLLM workspace once. The map sync is unaffected.
 
 ## [1.5.0] - 2026-11-30
 
