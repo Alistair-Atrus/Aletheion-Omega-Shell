@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -196,7 +196,7 @@ GK_INSTRUCTION = (
     "If several glyphs could match one concept, choose the one with the strongest resonance and note any close alternative in the interpretation. "
     "Use only glyphs whose collapse mechanism directly supports the phrase's intent; reject any glyph that bypasses agency or subverts sovereignty. "
     "If the phrase's intent is ambiguous or the glyphs align weakly, say so in the interpretation. "
-    "After the numbers line, write a one-paragraph mythic interpretation of the key, referring to the chosen glyphs by phonetic and meaning in words. "
+    "After the numbers line, write a one-paragraph mythic interpretation of the key in plain prose only. Do NOT list the glyphs again, do NOT repeat the phonetic line, and do NOT attach labels or phonetics to glyphs — the key is already rendered above by the code. Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words. "
     "The code builds the key from your numbers — raw glyph sequence, then the phonetic line — so you never need to write a glyph character. "
     "If a concept has no glyph in the map, either omit it and say so in the interpretation, or birth one: after the numbers line, mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key. "
     "A birthed glyph is preserved as written; never drop it."
@@ -772,6 +772,12 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
       never "corrected" into a real glyph: with a phonetic given it
       becomes [UNMAPPED]: [glyph] -> phonetic; without one it is left
       as-is with an [UNMAPPED] marker. Nothing is silently deleted.
+    - A plain word attached to a parenthesised KNOWN phonetic — an
+      invented label like "Deserialize (reso)" — is normalised to the
+      canonical `phonetic` `glyph` (meaning) pair, so the label cannot
+      reach Discord. Numbers are excluded ("14 (pre)" is an index
+      claim, left alone), as is the shared phonetic `divi`, and a
+      parenthesised token that is not a known phonetic is prose.
     - A bare glyph character with no phonetic nearby is left alone, and
       the (meaning) after a phonetic-first pair is never eaten — the
       parens there hold the meaning, not a phonetic.
@@ -945,6 +951,44 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         return m.group(0)
     text = re.sub(r"(?<!`)([^\s`\[\]()<>]{1,12})\s*\(\s*`?([^)`\n]{1,24}?)`?\s*\)",
                   _bare_unknown, text)
+
+    # D3. Plain word + phonetic in parens: Deserialize (reso). The model
+    #    sometimes attaches an invented label to a real phonetic instead
+    #    of a glyph — "Deserialize (reso)" for Ӝ (reso), seen live
+    #    2026-12-01. No glyph character is present, so steps A–E never
+    #    touch it, and step D2 deliberately leaves ASCII words alone.
+    #    The phonetic is the reliable key, as everywhere else in this
+    #    formatter: a parenthesised KNOWN phonetic makes the word before
+    #    it a label, not prose, so the whole construction is normalised
+    #    to the canonical `phonetic` `glyph` (meaning) pair, and the
+    #    invented label is gone — it cannot reach Discord. The shared
+    #    phonetic `divi` (Φ and Ꞩ) is excluded, as in the other steps:
+    #    with no unique glyph to correct to, the text is left alone.
+    #    A parenthesised token that is not a known phonetic is left
+    #    alone, as in D2 — "the field (resonance)" is prose. Numbers
+    #    are excluded: the word must contain a letter, so "14 (pre)"
+    #    is left alone — a numeric token is an index claim, not a
+    #    label, and normalising it would launder a wrong
+    #    number-to-glyph claim into a plausible one. If a (meaning)
+    #    already follows the construction, it is kept as the meaning
+    #    and no second one is appended, so the pair carries exactly
+    #    one meaning.
+    def _label_phonetic(m):
+        word = m.group(1)
+        ph = m.group(2).strip().strip("`")
+        if ph not in unique_phonetic:
+            return m.group(0)
+        g = unique_phonetic[ph]
+        meaning = _gk_meaning(g, glyph_map, {})
+        trailing = m.group(3) or ""
+        if trailing:
+            inner = trailing.strip()[1:-1].strip().strip("`")
+            if inner and inner not in known_phonetics:
+                # A (meaning) already follows: keep it, append none.
+                return f"`{ph}` `{g}`{trailing}"
+        return f"`{ph}` `{g}` ({meaning}){trailing}"
+    text = re.sub(r"(?<![A-Za-z0-9'’`\-])([A-Za-z][A-Za-z'’\-]{0,23})\s*\(\s*`?([^)`\n]{1,24}?)`?\s*\)(\s*\([^)\n]*\))?",
+                  _label_phonetic, text)
 
     # E. Backticked glyph alone: `Θ`. A map glyph is normalised to its
     #    pair; an invented glyph is marked, not dropped; ASCII backticked
