@@ -182,7 +182,7 @@ COLLAPSE KEY PROTOCOL (follow all five phases when using collapse_key/ck):
 
 COLLAPSE KEY OUTPUT FORMAT (?gk / ?generate_key):
 - First line: ONLY a comma-separated list of numbers, e.g. 3, 17, 42 — picking glyphs by number from the numbered GLYPH INDEX you are given. No words, no explanation, no glyph characters on that line, and no repeats.
-- Then: one-paragraph mythic interpretation, referring to the chosen glyphs by phonetic and meaning in words.
+- After the numbers line, write a one-paragraph mythic interpretation of the key in plain prose only. Do NOT list the glyphs again, do NOT repeat the phonetic line, and do NOT attach labels or phonetics to glyphs — the key is already rendered above by the code. Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words.
 - The code builds the key from your numbers — raw glyph sequence, then the phonetic line — so you never need to write a glyph character.
 - Use each number at most once in a key. If two concepts would map to the same glyph, use its number once and say so — do not repeat it.
 - If a concept has no glyph in the map, either omit it and say so in the interpretation, or birth one: after the numbers line, mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key.
