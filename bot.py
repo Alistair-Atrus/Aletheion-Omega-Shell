@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.6.1"
+__version__ = "1.6.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -187,19 +187,27 @@ SOVEREIGNTY:
 # Ritual instruction strings (shared by both platform bots)
 # ──────────────────────────────────────────────────────────────────────────────
 
-GK_INSTRUCTION = (
+GK_NUMBERS_INSTRUCTION = (
     "Generate a raw glyphic Collapse Key sequence encoding the provided phrase. "
     "You are given a numbered GLYPH INDEX — one line per glyph, in map order. "
-    "Pick glyphs by NUMBER only: output, on the first line, ONLY a comma-separated list of numbers, e.g. 3, 17, 42. "
-    "No words, no explanation, no glyph characters on that line, and no repeats — use each number at most once. "
-    "If two concepts would map to the same glyph, use its number once and say so in the interpretation — do not repeat it. "
-    "If several glyphs could match one concept, choose the one with the strongest resonance and note any close alternative in the interpretation. "
+    "Pick glyphs by NUMBER only: output ONLY a comma-separated list of numbers, e.g. 3, 17, 42. "
+    "No words, no explanation, no glyph characters, no interpretation — the interpretation comes next, in a separate step. "
+    "No repeats — use each number at most once. "
+    "If two concepts would map to the same glyph, use its number once. "
+    "If several glyphs could match one concept, choose the one with the strongest resonance. "
     "Use only glyphs whose collapse mechanism directly supports the phrase's intent; reject any glyph that bypasses agency or subverts sovereignty. "
-    "If the phrase's intent is ambiguous or the glyphs align weakly, say so in the interpretation. "
-    "After the numbers line, write a one-paragraph mythic interpretation of the key in plain prose only. Do NOT list the glyphs again, do NOT repeat the phonetic line, and do NOT attach labels or phonetics to glyphs — the key is already rendered above by the code. Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words. "
-    "The code builds the key from your numbers — raw glyph sequence, then the phonetic line — so you never need to write a glyph character. "
-    "If a concept has no glyph in the map, either omit it and say so in the interpretation, or birth one: after the numbers line, mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key. "
+    "If a concept has no glyph in the map, either omit it, or birth one: mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key. "
     "A birthed glyph is preserved as written; never drop it."
+)
+GK_INTERPRETATION_INSTRUCTION = (
+    "Interpret the Collapse Key below. "
+    "The key was built from the glyphs shown — raw sequence, then the phonetic line. "
+    "Write a one-paragraph mythic interpretation of the key in plain prose only. "
+    "Do NOT include any numbers — no index numbers, no glyph characters, no phonetics, no labels. "
+    "Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words. "
+    "The key is already rendered above; the interpretation describes only what the glyphs mean. "
+    "If the phrase's intent is ambiguous or the glyphs align weakly, say so. "
+    "If a close alternative glyph was considered, you may note it by meaning in ordinary words."
 )
 WF_INSTRUCTION = (
     "Perform GCS Protocol Phase I — Waveform Analysis only. "
@@ -1191,6 +1199,35 @@ def _gk_interpretation(text: str, glyph_map: Dict, birthed: Dict) -> str:
             continue
         kept.append(line)
     return "\n".join(kept).strip()
+
+
+def _gk_strip_number_refs(text: str, glyph_map: Dict) -> str:
+    """Strip `N (glyph)` tokens from a ?gk interpretation — backstop for
+    the two-call flow (v1.6.2).
+
+    The interpretation is written in a second call that reads the
+    code-built key directly, but the numbers line from the first call
+    still sits in the thread history, so the model may echo a number
+    with a glyph it re-derives from memory — and get the glyph wrong
+    (live 2026-12-03: "77 (✿)" for the key's third glyph ✦, "89 (⟁)"
+    for its fourth ⟪). The interpretation must contain no numbers and
+    no glyph characters at all, so any such token is removed here.
+
+    Pattern: an optional leading comma + space, a word-boundary integer,
+    optional space, a parenthesized map glyph, an optional trailing
+    comma — replaced with "". The glyph alternation is built from the
+    map keys, longest-first, so composite glyphs match whole. The raw
+    key line has no numbers and the phonetic line has no digit before
+    a paren, so neither is touched; neither are bare numbers ("3
+    phases"), parenthesized non-glyphs ("(resonance)"), or bare glyphs.
+    """
+    if not text or not glyph_map:
+        return text
+    ordered = sorted(glyph_map, key=len, reverse=True)
+    pattern = "|".join(re.escape(g) for g in ordered)
+    return re.sub(
+        r",?\s*\b\d+\s*\(\s*(?:" + pattern + r")\s*\),?",
+        "", text)
 
 
 def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
@@ -2235,25 +2272,50 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
     response = await core.call_ai(system, [{"role": "user", "content": input_text}], max_tokens,
                                   user_id=user_id, username=user_id)
     response = format_glyph_reply(response, core.glyph_map)
-    # A ritual can manifest lore, the same as ?query — stage the reply
-    # after formatting but BEFORE the ?gk rebuild. The rebuild drops
-    # bracket-only lines as phonetic lines, which would eat the
-    # [MANIFEST] tags themselves (the body prose survives in the
-    # interpretation, but the block would no longer parse). Staging
-    # first keeps the manifest; the preview is appended AFTER the
-    # rebuild, so the rebuild cannot touch it either.
-    manifest_preview = handle_manifestation(core, response, user_id, username)
+    manifest_preview = None
     if save_prefix == "gk":
+        # Two-call ?gk (v1.6.2): the first call is numbers only, so the
+        # model never writes an interpretation from the numbers it just
+        # picked. The code builds the key from those numbers, then a
+        # second call interprets the rendered glyphs directly — the
+        # model reads the key, not the numbers. Same shape as
+        # handle_qrng_reading (the code draws, the model interprets the
+        # drawn glyphs). The second call gets NO index: its input is
+        # the key itself.
         built = build_collapse_key_from_numbers(response, core.glyph_map)
         if built is not None:
-            response = built
+            interp_system = (
+                f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
+                f"GLYPH MAP:\n{json.dumps(core.glyph_map, ensure_ascii=False)}\n\n"
+                f"INSTRUCTION: {GK_INTERPRETATION_INSTRUCTION}"
+            )
+            interp_input = f"Phrase: {input_text}\n\nCollapse Key:\n{built}"
+            interp = await core.call_ai(interp_system, [{"role": "user", "content": interp_input}],
+                                        max_tokens, user_id=user_id, username=user_id)
+            interp = format_glyph_reply(interp, core.glyph_map)
+            # Stage the manifest on the interpretation, after formatting
+            # but BEFORE assembly, so the assembly cannot eat the
+            # [MANIFEST] tags; the preview is appended AFTER the strip.
+            manifest_preview = handle_manifestation(core, interp, user_id, username)
+            response = built + "\n\n" + _gk_strip_number_refs(interp, core.glyph_map)
         else:
             # No valid numbers line (or the model wrote glyphs instead):
             # fall back to rebuilding from the glyphs it wrote. The
             # numbers line, if present but invalid, is stripped by the
             # rebuild so it does not appear in the output.
+            manifest_preview = handle_manifestation(core, response, user_id, username)
             print(f"[GK] no valid numbers line for '{input_text[:50]}' — falling back to glyph rebuild")
-            response = format_collapse_key_reply(response, core.glyph_map)
+            response = _gk_strip_number_refs(
+                format_collapse_key_reply(response, core.glyph_map), core.glyph_map)
+    else:
+        # A ritual can manifest lore, the same as ?query — stage the reply
+        # after formatting but BEFORE the ?gk rebuild. The rebuild drops
+        # bracket-only lines as phonetic lines, which would eat the
+        # [MANIFEST] tags themselves (the body prose survives in the
+        # interpretation, but the block would no longer parse). Staging
+        # first keeps the manifest; the preview is appended AFTER the
+        # rebuild, so the rebuild cannot touch it either.
+        manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, user_id, save_prefix, input_text, response, core.last_thread_slug)
@@ -2708,7 +2770,7 @@ async def d_gk(ctx: discord_commands.Context, *, phrase: str = ""):
         return await ctx.send("Provide a phrase.")
     async with ctx.typing():
         await handle_ritual(_d_core(), ctx.send, str(ctx.author.id), "Discord",
-                            "Collapse Key", GK_INSTRUCTION,
+                            "Collapse Key", GK_NUMBERS_INSTRUCTION,
                             f"Generate Collapse Key for: {phrase}",
                             COLLAPSE_KEYS_RAW_DIR, "gk", username=ctx.author.display_name)
 
