@@ -10,7 +10,16 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.6.0] — Qrypt + NIST + ?sscry (local build, 2026-12-03, NOT shipped)
+## [1.6.1] — Qrypt quota tracking (local build, 2026-12-03, NOT shipped)
+
+Quota display only — the Qrypt draw logic, the Atlas label and all pool-vs-live wording are untouched; diff vs 1.6.0 is quota display + version only.
+
+- **Qrypt quota now tracked in the draw block.** The qrypt branch of `_qrng_fetch_source` parses the `quota` field the Worker v2 returns after a successful draw (`{"quota": {"used": n, "limit": 10240, "month": "YYYY-MM"}}`), the same way the ANU/QbitSeed branches do, and `_qrng_quota_line` now shows Qrypt alongside ANU and QbitSeed. Limit 10240 = 10 MB/month at 1 KiB per request, read as 10 MiB (a decimal-MB reading would be 9,765); the count is a usage guide, not a billing record. The daily 1,000-request cap is NOT tracked — monthly counting only, same as ANU/QbitSeed. A Worker without the KV binding serves draws with no quota field and the line shows "Qrypt: not counted yet", never a guessed number.
+- **Qrypt-only fallback fixed.** `_qrng_quota_line`'s all-None check previously covered only ANU/QbitSeed, so a valid Qrypt-only count would have been hidden by the "not counted yet" fallback. The fallback now triggers only when NO source has a count.
+- **`?quota` shows Qrypt.** `handle_qrng_quota` also fetches the Qrypt Worker `/quota` route, so `?quota` reports Qrypt usage for the current month without spending a draw. If the Qrypt Worker has no KV binding its `/quota` route answers 503 and `?quota` shows "Qrypt: not counted yet" (the error is listed only when no source returns a count) — never a guessed number.
+- Verified (2026-12-03, `/tmp/test_161.py`): `python3 -m py_compile bot-1.6.1.py` OK; `_qrng_quota_line` mock checks — all three counts present, Qrypt-only count shown (not the fallback), all None shows the fallback; the real qrypt fetch branch run against Worker-shaped responses with and without a quota field; D3 formatter spot-checks pass; diff vs bot-1.6.0.py is quota display + version only.
+
+## [1.6.0] — Qrypt + NIST + ?sscry (PUSHED 2026-12-03 ~18:30 CST, tag v1.6.0)
 
 Built on the NIST draft (`bot-1.6.0-nist.py`, v1.5.1 + NIST). Version collision resolved: 1.6.0 is this build — Qrypt + NIST + `?sscry`, as agreed 2026-12-02. The Magick readout is scrapped (Alistair, 2026-12-02): the Magick draft (`bot-1.6.0-rebased.py`) is dead and the old `bot-1.6.0.py` Magick file was renamed `bot-1.6.0-magick-scrapped.py`. This build has 0 Magick references. The v1.5.1 formatter fix (D3) and the `?gk` prose-only wording are intact — diff vs shipped `bot.py` is NIST + Qrypt + `?sscry` only.
 
