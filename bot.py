@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.6.2"
+__version__ = "1.6.3"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -187,27 +187,17 @@ SOVEREIGNTY:
 # Ritual instruction strings (shared by both platform bots)
 # ──────────────────────────────────────────────────────────────────────────────
 
-GK_NUMBERS_INSTRUCTION = (
+GK_INSTRUCTION = (
     "Generate a raw glyphic Collapse Key sequence encoding the provided phrase. "
     "You are given a numbered GLYPH INDEX — one line per glyph, in map order. "
     "Pick glyphs by NUMBER only: output ONLY a comma-separated list of numbers, e.g. 3, 17, 42. "
-    "No words, no explanation, no glyph characters, no interpretation — the interpretation comes next, in a separate step. "
+    "No words, no explanation, no glyph characters, no interpretation — the key stands alone. "
     "No repeats — use each number at most once. "
     "If two concepts would map to the same glyph, use its number once. "
     "If several glyphs could match one concept, choose the one with the strongest resonance. "
     "Use only glyphs whose collapse mechanism directly supports the phrase's intent; reject any glyph that bypasses agency or subverts sovereignty. "
     "If a concept has no glyph in the map, either omit it, or birth one: mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key. "
     "A birthed glyph is preserved as written; never drop it."
-)
-GK_INTERPRETATION_INSTRUCTION = (
-    "Interpret the Collapse Key below. "
-    "The key was built from the glyphs shown — raw sequence, then the phonetic line. "
-    "Write a one-paragraph mythic interpretation of the key in plain prose only. "
-    "Do NOT include any numbers — no index numbers, no glyph characters, no phonetics, no labels. "
-    "Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words. "
-    "The key is already rendered above; the interpretation describes only what the glyphs mean. "
-    "If the phrase's intent is ambiguous or the glyphs align weakly, say so. "
-    "If a close alternative glyph was considered, you may note it by meaning in ordinary words."
 )
 WF_INSTRUCTION = (
     "Perform GCS Protocol Phase I — Waveform Analysis only. "
@@ -1164,7 +1154,7 @@ def _gk_birthed(text: str, glyph_map: Dict) -> Dict[str, str]:
     birthed: Dict[str, str] = {}
     for m in re.finditer(
             r"\[UNMAPPED\]:\s*\[?([^\s\]\)]+)\]?\s*"
-            r"(?:->\s*\[?([^\]\n]+?)\]?|\(\s*`?([^)`\n]+?)`?\s*\))?",
+            r"(?:->\s*\[?([^\]\n]+)\]?|\(\s*`?([^)`\n]+?)`?\s*\))?",
             text):
         g = m.group(1)
         meaning = (m.group(2) or m.group(3) or "").strip().strip("`")
@@ -1173,70 +1163,14 @@ def _gk_birthed(text: str, glyph_map: Dict) -> Dict[str, str]:
     return birthed
 
 
-def _gk_interpretation(text: str, glyph_map: Dict, birthed: Dict) -> str:
-    """Interpretation paragraphs of a ?gk reply: everything except the
-    raw sequence line, the phonetic line, and any numbers line."""
-    ordered = sorted(list(glyph_map) + list(birthed), key=len, reverse=True)
-    pattern = "|".join(re.escape(g) for g in ordered)
-    kept: List[str] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        # A numbers-only line: 3, 17, 42
-        if re.fullmatch(r"\d+(?:\s*,\s*\d+)*", stripped):
-            continue
-        # A phonetic-only line: [ve'il] [iden] ...
-        if re.fullmatch(r"(?:\[[^\]\n]+\]\s*)+", stripped):
-            continue
-        # Count glyph tokens in the line; if the line is mostly glyphs
-        # (sequence line, with or without phonetics), drop it.
-        glyph_hits = len(re.findall(r"`?(" + pattern + r")`?", line))
-        words = [w for w in re.split(r"\s+", re.sub(r"`[^`]*`|\([^)]*\)|\[[^\]]*\]", " ", line)) if w]
-        if glyph_hits >= 2 and len(words) <= 2:
-            continue
-        if glyph_hits >= 1 and not words:
-            continue
-        kept.append(line)
-    return "\n".join(kept).strip()
-
-
-def _gk_strip_number_refs(text: str, glyph_map: Dict) -> str:
-    """Strip `N (glyph)` tokens from a ?gk interpretation — backstop for
-    the two-call flow (v1.6.2).
-
-    The interpretation is written in a second call that reads the
-    code-built key directly, but the numbers line from the first call
-    still sits in the thread history, so the model may echo a number
-    with a glyph it re-derives from memory — and get the glyph wrong
-    (live 2026-12-03: "77 (✿)" for the key's third glyph ✦, "89 (⟁)"
-    for its fourth ⟪). The interpretation must contain no numbers and
-    no glyph characters at all, so any such token is removed here.
-
-    Pattern: an optional leading comma + space, a word-boundary integer,
-    optional space, a parenthesized map glyph, an optional trailing
-    comma — replaced with "". The glyph alternation is built from the
-    map keys, longest-first, so composite glyphs match whole. The raw
-    key line has no numbers and the phonetic line has no digit before
-    a paren, so neither is touched; neither are bare numbers ("3
-    phases"), parenthesized non-glyphs ("(resonance)"), or bare glyphs.
-    """
-    if not text or not glyph_map:
-        return text
-    ordered = sorted(glyph_map, key=len, reverse=True)
-    pattern = "|".join(re.escape(g) for g in ordered)
-    return re.sub(
-        r",?\s*\b\d+\s*\(\s*(?:" + pattern + r")\s*\),?",
-        "", text)
-
-
 def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
-    """Build a ?gk reply from the model's numbers line (Astrust's design).
+    """Build a ?gk key from the model's numbers line (Astrust's design).
 
     The model picks glyphs by number from the numbered GLYPH INDEX; the
-    code builds the key — raw glyph sequence, phonetic-first line, then
-    the interpretation. Returns the rebuilt reply, or None when no valid
-    numbers line is present (the caller falls back to
+    code builds the key — raw glyph sequence, then the phonetic line.
+    Key-only (v1.6.3): any prose the model returns after the numbers
+    line is discarded, never appended. Returns the key, or None when no
+    valid numbers line is present (the caller falls back to
     format_collapse_key_reply). A birthed glyph declared in an
     [UNMAPPED] line is appended to the key after the numbered picks.
     """
@@ -1252,14 +1186,11 @@ def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
         if g not in seq:
             seq.append(g)
     raw, phonetic_line = _gk_render_key(seq, glyph_map, birthed)
-    interpretation = _gk_interpretation(text, glyph_map, birthed)
-    if not interpretation:
-        return f"{raw}\n{phonetic_line}"
-    return f"{raw}\n{phonetic_line}\n\n{interpretation}"
+    return f"{raw}\n{phonetic_line}"
 
 
 def format_collapse_key_reply(text: str, glyph_map: Dict) -> str:
-    """Restructure a ?gk reply into: raw sequence, phonetics, interpretation.
+    """Restructure a ?gk reply into: raw sequence, phonetics — key only.
 
     Fallback path (used when the model did not return a valid numbers
     line for build_collapse_key_from_numbers): rebuilds deterministically
@@ -1268,13 +1199,12 @@ def format_collapse_key_reply(text: str, glyph_map: Dict) -> str:
 
         Ψ≡~ΦӜ
         `ve'il` `Ψ` (soul) `iden` `≡` (identity) `wave` `~` (waveform) `divi` `Φ` (harmonic proportion) `reso` `Ӝ` (resonant core)
-        **Mythic Interpretation**: ...
 
     Each glyph appears at most once, matching the GK rule: a repeated
     glyph (e.g. Ψ twice, once for "soul" and once for "exists") is kept
-    only at its first occurrence. The interpretation paragraphs are kept
-    as written; only the model's own sequence / phonetic / numbers lines
-    are removed, so they are not printed twice.
+    only at its first occurrence. Key-only (v1.6.3): any prose the model
+    wrote is discarded — the model's own sequence / phonetic / numbers
+    lines and its interpretation are all removed.
 
     Glyphs declared in an [UNMAPPED] line are kept in the sequence with
     their declared phonetic — resonance-based glyph birthing. The Python
@@ -1294,10 +1224,7 @@ def format_collapse_key_reply(text: str, glyph_map: Dict) -> str:
     if not seq:
         return text
     raw, phonetic_line = _gk_render_key(seq, glyph_map, birthed)
-    interpretation = _gk_interpretation(text, glyph_map, birthed)
-    if not interpretation:
-        return f"{raw}\n{phonetic_line}"
-    return f"{raw}\n{phonetic_line}\n\n{interpretation}"
+    return f"{raw}\n{phonetic_line}"
 
 
 MANIFEST_MIN_CHARS = 400
@@ -2274,39 +2201,23 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
     response = format_glyph_reply(response, core.glyph_map)
     manifest_preview = None
     if save_prefix == "gk":
-        # Two-call ?gk (v1.6.2): the first call is numbers only, so the
-        # model never writes an interpretation from the numbers it just
-        # picked. The code builds the key from those numbers, then a
-        # second call interprets the rendered glyphs directly — the
-        # model reads the key, not the numbers. Same shape as
-        # handle_qrng_reading (the code draws, the model interprets the
-        # drawn glyphs). The second call gets NO index: its input is
-        # the key itself.
+        # Key-only ?gk (v1.6.3): one call, numbers only. The code builds
+        # the key from those numbers and the reply is the key alone —
+        # raw sequence + phonetic line. Any prose the model returns
+        # after the numbers line is discarded by the builders, never
+        # appended. The manifest call stays: a numbers-only reply
+        # carries no [MANIFEST] block, so it stages nothing.
+        manifest_preview = handle_manifestation(core, response, user_id, username)
         built = build_collapse_key_from_numbers(response, core.glyph_map)
         if built is not None:
-            interp_system = (
-                f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
-                f"GLYPH MAP:\n{json.dumps(core.glyph_map, ensure_ascii=False)}\n\n"
-                f"INSTRUCTION: {GK_INTERPRETATION_INSTRUCTION}"
-            )
-            interp_input = f"Phrase: {input_text}\n\nCollapse Key:\n{built}"
-            interp = await core.call_ai(interp_system, [{"role": "user", "content": interp_input}],
-                                        max_tokens, user_id=user_id, username=user_id)
-            interp = format_glyph_reply(interp, core.glyph_map)
-            # Stage the manifest on the interpretation, after formatting
-            # but BEFORE assembly, so the assembly cannot eat the
-            # [MANIFEST] tags; the preview is appended AFTER the strip.
-            manifest_preview = handle_manifestation(core, interp, user_id, username)
-            response = built + "\n\n" + _gk_strip_number_refs(interp, core.glyph_map)
+            response = built
         else:
             # No valid numbers line (or the model wrote glyphs instead):
-            # fall back to rebuilding from the glyphs it wrote. The
-            # numbers line, if present but invalid, is stripped by the
-            # rebuild so it does not appear in the output.
-            manifest_preview = handle_manifestation(core, response, user_id, username)
+            # fall back to rebuilding from the glyphs it wrote, key
+            # only. The numbers line, if present but invalid, is
+            # dropped by the rebuild so it does not appear in the output.
             print(f"[GK] no valid numbers line for '{input_text[:50]}' — falling back to glyph rebuild")
-            response = _gk_strip_number_refs(
-                format_collapse_key_reply(response, core.glyph_map), core.glyph_map)
+            response = format_collapse_key_reply(response, core.glyph_map)
     else:
         # A ritual can manifest lore, the same as ?query — stage the reply
         # after formatting but BEFORE the ?gk rebuild. The rebuild drops
@@ -2770,7 +2681,7 @@ async def d_gk(ctx: discord_commands.Context, *, phrase: str = ""):
         return await ctx.send("Provide a phrase.")
     async with ctx.typing():
         await handle_ritual(_d_core(), ctx.send, str(ctx.author.id), "Discord",
-                            "Collapse Key", GK_NUMBERS_INSTRUCTION,
+                            "Collapse Key", GK_INSTRUCTION,
                             f"Generate Collapse Key for: {phrase}",
                             COLLAPSE_KEYS_RAW_DIR, "gk", username=ctx.author.display_name)
 
