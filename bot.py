@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.6.0"
+__version__ = "1.6.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -423,18 +423,27 @@ async def _qrng_fetch_source(session, source_id: str):
         # Via Worker only — the key lives as a Cloudflare secret, never here.
         # The Worker returns {"source": "qrypt_atlas", "data_hex": "<128 hex>"}.
         # Verified live 2026-12-02: two consecutive draws, HTTP 200, distinct
-        # 128-hex blocks. Whether EaaS serves a per-request live draw or a
-        # pool is NOT yet established, so Qrypt is labelled Atlas and never
-        # called a live draw; it counts in Stouffer when fresh, like the
-        # other sources. One draw costs 1 Qrypt request (free tier:
+        # 128-hex blocks. EaaS serves a continuously generated live stream
+        # from a replenishing pool, so Qrypt is labelled Atlas and never
+        # called a per-request live draw; it counts in Stouffer when fresh,
+        # like the other sources. One draw costs 1 Qrypt request (free tier:
         # 1,000 requests/day, 10 MB/month).
+        # Quota (Worker v2, 2026-12-03): after a successful draw the Worker
+        # returns {"quota": {"used": n, "limit": 10240, "month": "YYYY-MM"}}.
+        # Limit 10240 = 10 MB/month at 1 KiB per request, read as 10 MiB
+        # (a decimal-MB reading would be 9,765). The count is a usage
+        # guide, not a billing record; the daily 1,000-request cap is NOT
+        # tracked — monthly counting only, same as ANU/QbitSeed. A Worker
+        # without the KV binding serves draws with no quota field, and
+        # _qrng_parse_quota then returns None (never guessed).
         j = await _qrng_get_json(session, QRNG_WORKERS["qrypt"], 20)
         if not j or j.get("source") != "qrypt_atlas" or not isinstance(j.get("data_hex"), str):
             raise RuntimeError("Qrypt Worker returned no usable draw")
         if not re.fullmatch(r"[0-9a-fA-F]{128}", j["data_hex"].strip()):
             raise RuntimeError("Qrypt data_hex was not 64 bytes of hex")
         return {"id": "qrypt", "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
-                "ref": "Atlas draw · 1 KiB block", "via": "via Worker"}
+                "ref": "Atlas draw · 1 KiB block", "via": "via Worker",
+                "quota": _qrng_parse_quota(j)}
     raise RuntimeError(f"Unknown QRNG source: {source_id}")
 
 
@@ -585,7 +594,7 @@ def _qrng_parse_quota(body):
 def _qrng_quota_line(quota_by_id):
     """One quota line for the draw block, or an honest 'not counted yet'."""
     parts = []
-    for sid, label, in (("anu", "ANU"), ("qbitseed", "QbitSeed")):
+    for sid, label, in (("anu", "ANU"), ("qbitseed", "QbitSeed"), ("qrypt", "Qrypt")):
         q = quota_by_id.get(sid)
         if q is None:
             parts.append(f"{label}: not counted yet")
@@ -593,7 +602,7 @@ def _qrng_quota_line(quota_by_id):
             left = q["limit"] - q["used"]
             month = f" ({q['month']})" if q.get("month") else ""
             parts.append(f"{label} {q['used']}/{q['limit']} used · {left} left{month}")
-    if all(quota_by_id.get(s) is None for s in ("anu", "qbitseed")):
+    if all(quota_by_id.get(s) is None for s in ("anu", "qbitseed", "qrypt")):
         return ("Quota: not counted yet — the Workers don't return a count. "
                 "Once the Workers are redeployed with counting, this line shows used / left.")
     return "Quota: " + " · ".join(parts)
@@ -1443,7 +1452,7 @@ def help_pages(p: str) -> tuple:
         f"`{p}qscry [question]` / `{p}qrng` — Live QRNG single glyph + AI interpretation\n"
         f"`{p}qspread [question]` / `{p}qrngspread` — Live QRNG three-glyph spread + AI interpretation\n"
         f"`{p}sscry [question]` — Live QRNG three-glyph spread, scrying voice\n"
-        f"`{p}quota` — ANU / QbitSeed usage this month, without spending a draw\n"
+        f"`{p}quota` — ANU / QbitSeed / Qrypt usage this month, without spending a draw\n"
         f"`{p}sigil <prompt>` — Generate sigil image\n"
         f"`{p}dream <prompt>` — Generate field vision image"
     )
@@ -2389,18 +2398,19 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
 
 
 async def handle_qrng_quota(core: CybermancyCore, send_fn):
-    """?quota — show ANU / QbitSeed usage for the current month, without
+    """?quota — show ANU / QbitSeed / Qrypt usage for the current month, without
     spending a draw. Reads the Workers' /quota routes (KV counter only).
     If the Workers have not been redeployed with counting, says so."""
     async with aiohttp.ClientSession() as session:
         results = await asyncio.gather(
             _qrng_fetch_quota(session, QRNG_WORKERS["anu"]),
             _qrng_fetch_quota(session, QRNG_WORKERS["qbitseed"]),
+            _qrng_fetch_quota(session, QRNG_WORKERS["qrypt"]),
             return_exceptions=True,
         )
     quota_by_id = {}
     missing = []
-    for sid, label, res in (("anu", "ANU", results[0]), ("qbitseed", "QbitSeed", results[1])):
+    for sid, label, res in (("anu", "ANU", results[0]), ("qbitseed", "QbitSeed", results[1]), ("qrypt", "Qrypt", results[2])):
         if isinstance(res, Exception):
             missing.append(f"{label} ({res})")
         else:
@@ -2408,7 +2418,7 @@ async def handle_qrng_quota(core: CybermancyCore, send_fn):
     if not quota_by_id:
         await send_fn(
             "Quota: not counted yet — the Workers don't return a count. "
-            "Once the Workers are redeployed with counting, `?quota` shows used / left for ANU (100/month) and QbitSeed (150/month). "
+            "Once the Workers are redeployed with counting, `?quota` shows used / left for ANU (100/month), QbitSeed (150/month) and Qrypt (10,240/month). "
             f"Errors: {'; '.join(missing)}"
         )
         return
