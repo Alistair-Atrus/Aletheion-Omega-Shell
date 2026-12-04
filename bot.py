@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.5.1"
+__version__ = "1.6.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -248,20 +248,43 @@ SCRY_INSTRUCTION = (
     "You are functioning as a lucio Gateway — a scrying interface. "
     "Describe what manifests in the scrying medium for the given focus. "
     "Provide rich visual, symbolic, and glyphic feedback as if watching "
-    "wave waveforms of collapse emerge in real time. Write it as experienced, not theorised."
+    "wave waveforms of collapse emerge in real time. Write it as experienced, not theorized."
+)
+# ?sscry's own instruction — Alistair's exact words, 2026-12-02, use verbatim.
+# Both scry prompts now use "theorized" (Alistair's spelling, 2026-12-03);
+# ?sscry drops the swap-prohibition clause entirely (his deletion, not a
+# language in ?sscry at all.
+SSCRY_INSTRUCTION = (
+    "You are functioning as a lucio Gateway — a scrying interface. "
+    "Describe what manifests in the scrying medium for the given focus. "
+    "Provide rich visual, symbolic, and glyphic feedback as if watching "
+    "wave waveforms of collapse emerge in real time. Write it as experienced, "
+    "not theorized. The three glyphs below were drawn live from quantum "
+    "randomness for this focus, in the roles Assertion, Transformation, "
+    "Anchoring. Describe what manifests through them — and read the coherence "
+    "figures given with them (Stouffer Z, per-source z, imprint factor) as the "
+    "state of the field, plainly, without inflating ordinary coherence."
 )
 
 # ── Live QRNG (v1.3.0) ───────────────────────────────────────────────────────
-# Same four live quantum sources as the QRNG Coherence Checker v0.4.0 and
-# the QRNG Scrying Orb v0.8.0, fetched through the same Cloudflare Worker
-# proxies — no keys are pasted into this file and none are needed: the
-# Workers hold the ANU / QbitSeed keys as Cloudflare secrets server-side.
+# Six live quantum sources, fetched through the same Cloudflare Worker
+# proxies as the QRNG Coherence Checker and the QRNG Scrying Orb — no keys
+# are pasted into this file and none are needed: the Workers hold the
+# ANU / QbitSeed / Qrypt keys as Cloudflare secrets server-side.
+# NIST is the exception: it sends CORS *, so it is fetched direct first,
+# then the public relays — no Worker is needed or used for it.
 # All sources are fetched simultaneously (asyncio.gather) and their fresh
-# bytes are pooled, in fixed order ANU, LfDR, NQSN, QbitSeed, to choose
-# the glyphs by rejection sampling. DRAND is fetched in parallel too, as
+# bytes are pooled, in fixed order ANU, LfDR, NQSN, QbitSeed, NIST, Qrypt,
+# to choose the glyphs by rejection sampling. DRAND is fetched in parallel too, as
 # a non-quantum control: it is never pooled and never enters Stouffer.
 # Rules, as in the checker and the orb: a stale NQSN pulse (>2 min old)
 # is excluded; a QbitSeed draw counts only when source is ibm_quantum;
+# a stale NIST pulse (>2 min old) is excluded — NIST stalled for about
+# six days in late Nov 2026 (last pulse 2044989, 2026-11-26 18:08 UTC)
+# before resuming on 2026-12-02, so it is never trusted silently;
+# a Qrypt draw counts only when source is qrypt_atlas, and is labelled
+# Atlas — whether EaaS serves a per-request live draw or a pool is not
+# yet established, so it is never called a live draw;
 # if no fresh quantum source answers, the command fails loudly and no
 # reading is shown — nothing is ever substituted from random / secrets.
 QRNG_WORKERS = {
@@ -269,12 +292,15 @@ QRNG_WORKERS = {
     "lfdr": "https://lfdr-qrng-proxy.alistairatrus.workers.dev/lfdr",
     "nqsn": "https://nqsn-qrng-proxy.alistairatrus.workers.dev/nqsn",
     "qbitseed": "https://qbitseed-qrng-proxy.alistairatrus.workers.dev/qbitseed",
+    "qrypt": "https://qrypt-qrng-proxy.alistairatrus.workers.dev/qrypt",
 }
 QRNG_NAMES = {
     "anu": "ANU Quantum Numbers",
     "lfdr": "LfDR — Quantis QRNG",
     "nqsn": "NQSN Beacon — Singapore",
     "qbitseed": "QbitSeed — IBM Quantum",
+    "nist": "NIST Randomness Beacon — chain 2",
+    "qrypt": "Qrypt — Atlas QRNG (EaaS)",
 }
 QRNG_RELAYS = [
     ("relay · allorigins", lambda u: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(u, safe="")),
@@ -282,6 +308,7 @@ QRNG_RELAYS = [
 ]
 QRNG_LFDR_URL = "https://lfdr.de/qrng_api/qrng?length=64&format=HEX"
 QRNG_NQSN_URL = "https://quantum-entropy.sg/beacon/2.0/pulse/last/"
+QRNG_NIST_URL = "https://beacon.nist.gov/beacon/2.0/chain/2/pulse/last"
 QRNG_DRAND_URL = "https://api.drand.sh/public/latest"
 
 
@@ -369,6 +396,45 @@ async def _qrng_fetch_source(session, source_id: str):
         return {"id": "qbitseed", "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
                 "ref": "pool-served draw" + (f" · cert {str(j.get('certificate_id'))[:8]}" if j.get("certificate_id") else ""),
                 "via": "via Worker", "quota": _qrng_parse_quota(j)}
+    if source_id == "nist":
+        # Direct first — NIST sends CORS *, so no Worker is needed or used.
+        # Same NIST Beacon 2.0 pulse shape as NQSN, chain 2. NIST returns
+        # UPPERCASE hex; the validator accepts both cases ([0-9a-fA-F]).
+        # Re-added in the checker v0.5.0 after resuming 2026-12-02 from a
+        # ~6-day stall, so a pulse older than 2 minutes is stale and
+        # excluded, never trusted silently. Beacon, not on-demand.
+        routes = [("direct", QRNG_NIST_URL)]
+        routes += [(name, build(QRNG_NIST_URL)) for name, build in QRNG_RELAYS]
+        got, via = await _qrng_try_routes(session, routes)
+        pulse = got.get("pulse") if isinstance(got.get("pulse"), dict) else got
+        val = (pulse or {}).get("localRandomValue")
+        if not isinstance(val, str) or not re.fullmatch(r"[0-9a-fA-F]{128}", val.strip()):
+            raise RuntimeError(f"NIST returned no localRandomValue via {via}")
+        ts = pulse.get("timeStamp")
+        try:
+            sample_time = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            sample_time = now
+        if (now - sample_time).total_seconds() > 120:
+            raise RuntimeError(f"NIST pulse is stale ({int((now - sample_time).total_seconds())}s old) — excluded, no draw")
+        return {"id": "nist", "bytes": bytes.fromhex(val.strip()), "sample_time": sample_time,
+                "ref": f"pulse {pulse.get('pulseIndex', '?')} · chain 2", "via": via}
+    if source_id == "qrypt":
+        # Via Worker only — the key lives as a Cloudflare secret, never here.
+        # The Worker returns {"source": "qrypt_atlas", "data_hex": "<128 hex>"}.
+        # Verified live 2026-12-02: two consecutive draws, HTTP 200, distinct
+        # 128-hex blocks. Whether EaaS serves a per-request live draw or a
+        # pool is NOT yet established, so Qrypt is labelled Atlas and never
+        # called a live draw; it counts in Stouffer when fresh, like the
+        # other sources. One draw costs 1 Qrypt request (free tier:
+        # 1,000 requests/day, 10 MB/month).
+        j = await _qrng_get_json(session, QRNG_WORKERS["qrypt"], 20)
+        if not j or j.get("source") != "qrypt_atlas" or not isinstance(j.get("data_hex"), str):
+            raise RuntimeError("Qrypt Worker returned no usable draw")
+        if not re.fullmatch(r"[0-9a-fA-F]{128}", j["data_hex"].strip()):
+            raise RuntimeError("Qrypt data_hex was not 64 bytes of hex")
+        return {"id": "qrypt", "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
+                "ref": "Atlas draw · 1 KiB block", "via": "via Worker"}
     raise RuntimeError(f"Unknown QRNG source: {source_id}")
 
 
@@ -385,17 +451,17 @@ async def _qrng_fetch_drand(session):
 
 
 async def _qrng_fetch_all():
-    """Fetch all four quantum sources + the DRAND control simultaneously.
+    """Fetch all six quantum sources + the DRAND control simultaneously.
     Returns (fresh_sources, drand_or_None, failures). A source that fails
     or is stale is listed in failures and contributes no bytes."""
     async with aiohttp.ClientSession() as session:
         results = await asyncio.gather(
-            *[_qrng_fetch_source(session, sid) for sid in ("anu", "lfdr", "nqsn", "qbitseed")],
+            *[_qrng_fetch_source(session, sid) for sid in ("anu", "lfdr", "nqsn", "qbitseed", "nist", "qrypt")],
             _qrng_fetch_drand(session),
             return_exceptions=True,
         )
     fresh, failures = [], {}
-    for sid, res in zip(("anu", "lfdr", "nqsn", "qbitseed"), results[:4]):
+    for sid, res in zip(("anu", "lfdr", "nqsn", "qbitseed", "nist", "qrypt"), results[:6]):
         if isinstance(res, Exception):
             failures[sid] = str(res)
         else:
@@ -403,10 +469,10 @@ async def _qrng_fetch_all():
             res["sha256"] = hashlib.sha256(res["bytes"]).hexdigest()
             fresh.append(res)
     drand = None
-    if isinstance(results[4], Exception):
-        failures["drand"] = str(results[4])
+    if isinstance(results[6], Exception):
+        failures["drand"] = str(results[6])
     else:
-        drand = results[4]
+        drand = results[6]
         drand["stats"] = _qrng_zscore(drand["bytes"])
         drand["sha256"] = hashlib.sha256(drand["bytes"]).hexdigest()
     return fresh, drand, failures
@@ -1376,6 +1442,7 @@ def help_pages(p: str) -> tuple:
         f"`{p}scry <prompt>` — Scrying session\n"
         f"`{p}qscry [question]` / `{p}qrng` — Live QRNG single glyph + AI interpretation\n"
         f"`{p}qspread [question]` / `{p}qrngspread` — Live QRNG three-glyph spread + AI interpretation\n"
+        f"`{p}sscry [question]` — Live QRNG three-glyph spread, scrying voice\n"
         f"`{p}quota` — ANU / QbitSeed usage this month, without spending a draw\n"
         f"`{p}sigil <prompt>` — Generate sigil image\n"
         f"`{p}dream <prompt>` — Generate field vision image"
@@ -2191,11 +2258,12 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
 
 async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, username: str,
                                kind: str, question: str):
-    """Live QRNG reading: ?qscry (one glyph) or ?qspread (three glyphs).
+    """Live QRNG reading: ?qscry (one glyph), ?qspread (three glyphs),
+    or ?sscry (three glyphs, scrying voice).
 
-    1. Fetch all four quantum sources + DRAND simultaneously.
+    1. Fetch all six quantum sources + DRAND simultaneously.
     2. Pool the fresh quantum bytes (fixed order ANU, LfDR, NQSN,
-       QbitSeed) and choose the glyphs by rejection sampling — the draw
+       QbitSeed, NIST, Qrypt) and choose the glyphs by rejection sampling — the draw
        is deterministic given those bytes, and the AI never draws.
     3. Send the draw block verbatim (glyphs, definitions, provenance,
        coherence). If no fresh quantum source answers, send the failure
@@ -2203,9 +2271,14 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     4. Ask the AI to interpret exactly those glyphs, in that order,
        against the question, with the coherence figures as facts.
     """
-    is_spread = kind == "spread"
-    title = "Live QRNG — Three-Glyph Spread" if is_spread else "Live QRNG — Single Glyph"
-    prefix = "qspread" if is_spread else "qscry"
+    is_spread = kind in ("spread", "sscry")
+    if kind == "sscry":
+        title = "Live QRNG — Spread Scrying"
+    elif is_spread:
+        title = "Live QRNG — Three-Glyph Spread"
+    else:
+        title = "Live QRNG — Single Glyph"
+    prefix = "sscry" if kind == "sscry" else ("qspread" if is_spread else "qscry")
     q = (question or "").strip() or "Open reading — no question given."
     # Baseline first: a rest-field read, so the imprint's α is measured
     # rather than assumed. A stored baseline younger than a day is
@@ -2278,7 +2351,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     for s in fresh:
         lines.append(f"{QRNG_NAMES[s['id']]} · {s['ref']} · {s['via']} · SHA-256 `{s['sha256'][:12]}…`")
     lines.append(f"Bytes used: {ent.pos} of {len(pool)} — glyphs chosen by rejection sampling from the pooled fresh bytes.")
-    lines.append("Costs 1 ANU + 1 QbitSeed request. One draw proves nothing; the coherence figure is a data point, not a verdict.")
+    lines.append("Costs 1 ANU + 1 QbitSeed + 1 Qrypt request. One draw proves nothing; the coherence figure is a data point, not a verdict.")
     lines.append(_qrng_quota_line({s["id"]: s.get("quota") for s in fresh}))
     draw_block = "\n".join(lines)
     await send_chunks(send_fn, draw_block)
@@ -2298,7 +2371,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     system = (
         f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
         f"GLYPH MAP:\n{json.dumps(core.glyph_map, ensure_ascii=False)}\n\n"
-        f"INSTRUCTION: {QRNG_INTERPRETATION_INSTRUCTION}"
+        f"INSTRUCTION: {SSCRY_INSTRUCTION if kind == 'sscry' else QRNG_INTERPRETATION_INSTRUCTION}"
     )
     response = await core.call_ai(system, [{"role": "user", "content": input_text}],
                                  ANTHROPIC_MAX_TOKENS, user_id=user_id, username=username)
@@ -2719,6 +2792,13 @@ async def d_qspread(ctx: discord_commands.Context, *, prompt: str = ""):
     async with ctx.typing():
         await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
                                   "spread", prompt)
+
+
+@discord_bot.command("sscry")
+async def d_sscry(ctx: discord_commands.Context, *, prompt: str = ""):
+    async with ctx.typing():
+        await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
+                                  "sscry", prompt)
 
 
 @discord_bot.command("quota")
