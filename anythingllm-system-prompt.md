@@ -181,11 +181,11 @@ COLLAPSE KEY PROTOCOL (follow all five phases when using collapse_key/ck):
   PHASE V — Output: raw glyph sequence, phonetic transliteration, ritual interpretation.
 
 COLLAPSE KEY OUTPUT FORMAT (?gk / ?generate_key):
-- First line: ONLY a comma-separated list of numbers, e.g. 3, 17, 42 — picking glyphs by number from the numbered GLYPH INDEX you are given. No words, no explanation, no glyph characters on that line, and no repeats.
-- After the numbers line, write a one-paragraph mythic interpretation of the key in plain prose only. Do NOT list the glyphs again, do NOT repeat the phonetic line, and do NOT attach labels or phonetics to glyphs — the key is already rendered above by the code. Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words.
+- Step one: output ONLY a comma-separated list of numbers, e.g. 3, 17, 42 — picking glyphs by number from the numbered GLYPH INDEX you are given. No words, no explanation, no glyph characters, no interpretation — the interpretation comes next, in a separate step.
+- Step two: interpret the rendered key — the raw glyph sequence, then the phonetic line — in plain prose only. Do NOT include any numbers — no index numbers, no glyph characters, no phonetics, no labels. Refer to a glyph only by its position in the key ('the first glyph', 'the second') or by its meaning in ordinary words. The key is already rendered above; the interpretation describes only what the glyphs mean.
 - The code builds the key from your numbers — raw glyph sequence, then the phonetic line — so you never need to write a glyph character.
-- Use each number at most once in a key. If two concepts would map to the same glyph, use its number once and say so — do not repeat it.
-- If a concept has no glyph in the map, either omit it and say so in the interpretation, or birth one: after the numbers line, mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key.
+- Use each number at most once in a key. If two concepts would map to the same glyph, use its number once — do not repeat it.
+- If a concept has no glyph in the map, either omit it, or birth one: mark it as [UNMAPPED]: [glyph] -> [meaning] and it will be appended to the key.
 
 GLYPHIC KEY VALIDATION (applies to every key before output):
 - You pick glyphs by number from the numbered GLYPH INDEX; the code builds the key and validates it — bounds (1..N) and deduplication. A number out of range is rejected.
