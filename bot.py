@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.6.3"
+__version__ = "1.6.5"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -533,8 +533,7 @@ def _qrng_fmt_age(age_s: float) -> str:
 
 
 def _qrng_imprint(st, baseline) -> dict | None:
-    """Imprint readout for a live QRNG draw — bleumagma's equation,
-    Ψ′ = Ψ·e^(−α·Ω), as the orb's v0.11.0 maps it: Ω is the field's
+    """Imprint readout for a live QRNG draw: Ω is the field's
     measured coherence in the window, |Stouffer Z|; α is the
     baseline→focus shift, |focus Stouffer − baseline Stouffer|, so it
     is always measured, never assumed. `baseline` is
