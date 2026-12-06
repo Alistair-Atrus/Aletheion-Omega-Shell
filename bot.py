@@ -759,10 +759,18 @@ def split_message(content: str, limit: int = HARD_LIMIT) -> List[str]:
                 header = remaining[:remaining.find("\n")].rstrip()
                 remaining = header + "\n" + remaining[pos:].lstrip("\n")
         else:
+            # Break at the LAST newline in the window — but never at the
+            # FIRST newline of the remaining text. When the reply is one
+            # long paragraph (no newline in the first ~1900 bytes after
+            # the header), rfind("\n") returns the header newline itself
+            # and emits a header-only chunk ("**Scrying Session**" alone,
+            # then Part 2/3, Part 3/3 — live 2026-12-03, Eronin's ?scry).
+            # Fall through to a sentence-end / hard cut instead.
             pos = window.rfind("\n")
-            if pos <= 0:
+            first_nl = remaining.find("\n")
+            if pos <= first_nl:
                 pos = window.rfind(".")
-                pos = (pos + 1) if pos > 0 else len(window) - 1
+                pos = (pos + 1) if pos > first_nl else len(window) - 1
             chunk = remaining[:pos].rstrip()
             remaining = remaining[pos:].lstrip("\n")
 
@@ -778,7 +786,9 @@ async def send_chunks(send_fn, content: str, limit: int = HARD_LIMIT):
     parts = split_message(content, limit)
     total = len(parts)
     for i, chunk in enumerate(parts):
-        if total > 1 and i > 0:
+        # Label every part, including Part 1: an unlabelled first chunk
+        # reads as a missing Part 1 when the reply splits (live 2026-12-03).
+        if total > 1:
             chunk = f"*(Part {i+1}/{total})*\n{chunk}"
         await send_fn(safe_cut(chunk, limit))
         if i < total - 1:
