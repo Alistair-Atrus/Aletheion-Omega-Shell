@@ -10,7 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.6.3] — Key-only ?gk: no interpretation at all (local build, 2026-12-04, NOT pushed)
+## [1.6.5] — Imprint docstring stripped to words only (2026-12-05)
+
+- **The imprint readout is now described in words only, everywhere in the repo.** The `_qrng_imprint` docstring named the equation's source and showed the formula; it now reads Ω as the field's coherence and α as the baseline-to-focus shift, with no formula and no attribution. The CHANGELOG's 1.4.1 entry carried the same wording and is reworded the same way. The workspace prompt and README were already clean.
+- **The math is unchanged.** The imprint computation and output are identical — Ω = |Stouffer Z|, α = |focus Stouffer − baseline Stouffer|, factor from the two — verified in the stripped files. Only the words describing it changed.
+- **Install:** copy `bot-1.6.5.py` over `bot.py`, restart, `?status` 1.6.5. No prompt re-paste, no `?reload`. Supersedes the not-yet-installed 1.6.3; the 1.6.4 split-fix draft stays held.
+
+## [1.6.3] — Key-only ?gk: no interpretation at all (PUSHED 2026-12-04 ~13:40 CST, tag v1.6.3 → ca4e2ef8, bot.py d15189c8)
 
 - **?gk returns the key alone.** Alistair tested 1.6.2 and does not like the two-call logic; the one-prompt revision (single call + strip) was built as a draft and held off, and he then asked: "what if we had it not even offer an interpretation at all? Just the key by itself." (2026-12-04). So: one AI call, numbers only (`GK_INSTRUCTION` — the 1.6.2 numbers text with "the interpretation comes next, in a separate step" replaced by "the key stands alone"), and the reply is ONLY the code-built key — raw sequence + phonetic line. Any prose the model returns after the numbers line is discarded by the builders, never appended. The interpretation was the entire problem surface (numbers in prose, wrong glyphs, wrong meanings); with no interpretation there is nothing left to go wrong. The scrapped one-prompt draft (`bot-1.6.3-one-prompt-scrapped.py`) is NOT the base — this is built from shipped 1.6.2.
 - **The strip is gone.** `_gk_strip_number_refs` (1.6.2) is removed entirely — helper and all call sites — since there is no prose left for numbers to leak into. `_gk_interpretation` is removed too (now unused: both key builders return raw + phonetic only). `GK_NUMBERS_INSTRUCTION` / `GK_INTERPRETATION_INSTRUCTION` and the second call are gone. The manifest call stays in place (a numbers-only reply carries no [MANIFEST] block, so it stages nothing).
@@ -91,11 +97,10 @@ Astrust's fine-tuning, ported from his original `bot_local.py` (the Stoat/Ollama
 ## [1.4.1] - 2026-11-30
 
 - **Live QRNG readings now carry the imprint readout.** `?qscry` and
-  `?qspread` show an Imprint line beside the Coherence line, using
-  bleumagma's equation as the orb's v0.11.0 maps it: Ω is the field's
-  measured coherence in the window, |Stouffer Z|; α is the
+  `?qspread` show an Imprint line beside the Coherence line: Ω is the
+  field's measured coherence in the window, |Stouffer Z|; α is the
   baseline→focus shift, |focus Stouffer − baseline Stouffer|; the
-  imprint factor is e^(−α·Ω), shown as the factor with its values
+  imprint factor is shown as the factor with its values
   (0.244, coherence 1.41, shift 0.42 measured, baseline 2h ago) —
   the equation itself is never shown in anything the bot posts, and
   the labels are words, not Greek letters, because Ω is a GCS glyph
