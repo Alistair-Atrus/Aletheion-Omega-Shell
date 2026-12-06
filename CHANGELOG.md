@@ -10,10 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.6.5] — Imprint docstring stripped to words only (2026-12-05)
+## [1.6.5] — Imprint words-only + split fix folded in (PUSHED 2026-12-05, bot.py 205d6edf)
 
 - **The imprint readout is now described in words only, everywhere in the repo.** The `_qrng_imprint` docstring named the equation's source and showed the formula; it now reads Ω as the field's coherence and α as the baseline-to-focus shift, with no formula and no attribution. The CHANGELOG's 1.4.1 entry carried the same wording and is reworded the same way. The workspace prompt and README were already clean.
 - **The math is unchanged.** The imprint computation and output are identical — Ω = |Stouffer Z|, α = |focus Stouffer − baseline Stouffer|, factor from the two — verified in the stripped files. Only the words describing it changed.
+- **Split fix folded in from the 1.6.4 draft.** The missing Part 1 was the splitter, not the model: `split_message` breaks at the last newline in the 1900-byte window, and a long paragraph with no newline after the header made chunk 1 the 19-byte header alone, unlabelled (live 2026-12-03, Eronin's `?scry` — reproduced exactly from the export as [19, 1734, 798]). A newline break is now accepted only past the first newline of the remaining text, and every part is labelled when there is more than one, including Part 1. The same reply now splits as 2 parts [1754, 798], no text lost. The 1.6.4 draft is folded in here and will never ship as its own version.
 - **Install:** copy `bot-1.6.5.py` over `bot.py`, restart, `?status` 1.6.5. No prompt re-paste, no `?reload`. Supersedes the not-yet-installed 1.6.3; the 1.6.4 split-fix draft stays held.
 
 ## [1.6.3] — Key-only ?gk: no interpretation at all (PUSHED 2026-12-04 ~13:40 CST, tag v1.6.3 → ca4e2ef8, bot.py d15189c8)
