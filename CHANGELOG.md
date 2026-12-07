@@ -10,7 +10,14 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.6.5] — Imprint words-only + split fix folded in (PUSHED 2026-12-05, bot.py 205d6edf)
+## [1.7.0] — No system block on a thread's first message (local draft, 2026-12-07, NOT pushed)
+
+- **The first message in a fresh thread no longer carries the [SYSTEM] block.** The thread endpoint takes no system field, so the bot used to embed the full system (rules + glyph map JSON + lore) in the first message. The workspace prompt already carries the rules and the glyph map, so now the first message sends only the user's text plus the per-command instruction and the SESSION and LORE sections — the parts the workspace prompt does not carry. The rules and the map JSON are skipped; the full system (with the map) first arrives at the 11th turn (or the next refresh flag). The 11th/21st refresher cadence and the refresh_system flag are unchanged.
+- **?gk is unaffected on turn 1:** the GLYPH INDEX rides after the INSTRUCTION marker, so the numbers are still sent on the first message.
+- **404-retry:** a recreated thread now re-sends the payload already built for that turn instead of forcing the system block; a refresher turn's retry still carries the system.
+- **Install:** copy `bot-1.7.0.py` over `bot.py`, restart, `?status` 1.7.0. No prompt re-paste, no `?reload`.
+
+## [1.6.5] — Imprint words-only + split fix folded in (PUSHED 2026-12-05, tag v1.6.5 → 7ab4929b, bot.py 205d6edf)
 
 - **The imprint readout is now described in words only, everywhere in the repo.** The `_qrng_imprint` docstring named the equation's source and showed the formula; it now reads Ω as the field's coherence and α as the baseline-to-focus shift, with no formula and no attribution. The CHANGELOG's 1.4.1 entry carried the same wording and is reworded the same way. The workspace prompt and README were already clean.
 - **The math is unchanged.** The imprint computation and output are identical — Ω = |Stouffer Z|, α = |focus Stouffer − baseline Stouffer|, factor from the two — verified in the stripped files. Only the words describing it changed.
