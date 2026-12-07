@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.6.5"
+__version__ = "1.7.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1681,7 +1681,9 @@ class CybermancyCore:
         manifest is the model's own previous reply, already in the thread
         history, so Qwen has seen it; it joins the LORE section at the
         next refresher. No-op when the user has no thread yet — a fresh
-        thread gets the full system anyway."""
+        thread's first message carries no system block (v1.7.0), so lore
+        added before the first message first reaches the model at the
+        11th-turn refresher (or the next refresh flag)."""
         mapping = load_thread_map()
         entry = mapping.get(str(user_id))
         if not isinstance(entry, dict) or not entry.get("slug"):
@@ -1717,17 +1719,21 @@ class CybermancyCore:
         only the latest user message is sent — the bot's local history is
         NOT re-sent, or Qwen would see it twice. The thread endpoint
         takes no system / temperature / max_tokens fields, so the full
-        system prompt and glyph map are sent only on the FIRST message
-        in a thread (and every 10th after that, in case AnythingLLM has
-        dropped the early history), or on the next message after lore the
-        model has not seen is added or removed for that user (flagged by
+        system prompt and glyph map are sent every 10th message after
+        the first (11th, 21st, ...) in case AnythingLLM has dropped the
+        early history, or on the next message after lore the model has
+        not seen is added or removed for that user (flagged by
         _mark_thread_refresh — the change takes effect immediately, it
         does not wait for the next 10-turn boundary). A manifested lore
         file is NOT flagged: it is the model's own previous reply and is
-        already in the thread history. On all other turns only the user's
-        message is sent — plus the per-command instruction extracted from
-        the system (rituals, and the ?query mode marker), without the
-        glyph map.
+        already in the thread history. The FIRST message in a thread
+        never carries the system block (v1.7.0): the workspace system
+        prompt already carries the rules and the glyph map, so the first
+        message sends the user's message plus the per-command instruction
+        and the SESSION and LORE sections — the parts the workspace
+        prompt does not carry — without the rules or the map JSON. On
+        all other turns only the user's message is sent — plus the
+        per-command instruction, without the glyph map or lore.
         The workspace system prompt already carries the rules, and the
         bot's glyph formatter corrects the format afterwards, so the
         repeated 14 KB system block is unnecessary.
@@ -1748,11 +1754,20 @@ class CybermancyCore:
                 if not slug:
                     return None
                 # Count messages in this thread; re-send the full system
-                # every 10th message (1st, 11th, 21st, ...) as a refresher,
-                # or on the next message after lore the model has not seen
-                # was added or removed for this user (the refresh_system
-                # flag — consumed here, so the flag adds one extra
-                # re-injection and the 10-turn cadence itself is unchanged).
+                # every 10th message after the first (11th, 21st, ...) as
+                # a refresher, or on the next message after lore the model
+                # has not seen was added or removed for this user (the
+                # refresh_system flag — consumed here, so the flag adds
+                # one extra re-injection and the 10-turn cadence itself
+                # is unchanged). The FIRST message in a thread never
+                # carries the system block (v1.7.0): the workspace
+                # system prompt already carries the rules and the glyph
+                # map, so the first message sends the per-command
+                # instruction plus the SESSION and LORE sections — the
+                # parts the workspace prompt does not carry. The rules
+                # and the map JSON are skipped; the full system (with
+                # the map) first arrives at the 11th turn (or the next
+                # refresh flag).
                 mapping = load_thread_map()
                 entry = mapping.get(str(user_id), {})
                 count = int(entry.get("messages", 0)) + 1
@@ -1760,7 +1775,7 @@ class CybermancyCore:
                 mapping[str(user_id)] = entry
                 save_thread_map(mapping)
                 force_system = bool(entry.get("refresh_system"))
-                if is_new or (count - 1) % 10 == 0 or force_system:
+                if (count > 1 and (count - 1) % 10 == 0) or force_system:
                     entry.pop("refresh_system", None)
                     mapping[str(user_id)] = entry
                     save_thread_map(mapping)
@@ -1784,8 +1799,26 @@ class CybermancyCore:
                         instruction = system.rsplit("INSTRUCTION: ", 1)[-1].strip()
                     else:
                         instruction = ""
-                    full = (f"[INSTRUCTION]\n{instruction}\n[/INSTRUCTION]\n\n{last}"
-                            if instruction else last)
+                    parts = []
+                    if count == 1:
+                        # First message in a fresh thread (v1.7.0): the
+                        # workspace prompt already carries the rules and
+                        # the glyph map, so the [SYSTEM] block is skipped
+                        # — but SESSION and LORE are NOT in the workspace
+                        # prompt, so they ride along with the instruction.
+                        # Rituals have neither section in their system,
+                        # so their first message is instruction-only, as
+                        # before.
+                        for start, end in (("=== SESSION ===", "=== END SESSION ==="),
+                                           ("=== LORE ===", "=== END LORE ===")):
+                            i = system.find(start)
+                            j = system.find(end, i) if i >= 0 else -1
+                            if i >= 0 and j >= 0:
+                                parts.append(system[i:j + len(end)])
+                    if instruction:
+                        parts.append(f"[INSTRUCTION]\n{instruction}\n[/INSTRUCTION]")
+                    parts.append(last)
+                    full = "\n\n".join(parts)
                 for attempt in range(2):
                     url = (f"{ANYTHINGLLM_URL}/api/v1/workspace/{ANYTHINGLLM_WORKSPACE}"
                            f"/thread/{slug}/chat")
@@ -1799,22 +1832,17 @@ class CybermancyCore:
                                 # AnythingLLM answers a missing thread with
                                 # 404 ("Thread ... not found"), not 400, so
                                 # both must trigger the recreate-and-retry.
-                                # A fresh thread needs the full system again.
+                                # The retry re-sends the payload already
+                                # built for this turn (v1.7.0): a fresh
+                                # thread's first message carries no system
+                                # block, so the forced re-injection the old
+                                # code did here is gone.
                                 mapping = load_thread_map()
                                 mapping.pop(str(user_id), None)
                                 save_thread_map(mapping)
                                 slug, _is_new = await self._get_thread_slug(session, user_id, username)
                                 if not slug:
                                     return None
-                                full = (
-                                    f"[SYSTEM]\n{system}\n[/SYSTEM]\n\n{last}\n\n"
-                                    "[Local model instruction: Do not output <think> tags, internal "
-                                    "reasoning, or chain-of-thought. Output only the final answer. "
-                                    "Glyph format is backtick-phonetic-backtick space backtick-glyph-backtick, "
-                                    "e.g. `tha` `Θ`. "
-                                    "Never use angle brackets around glyphs. Never use emoji as glyphs. "
-                                    "Use only glyphs in the provided GLYPH MAP.]"
-                                )
                                 continue
                             if resp.status != 200:
                                 print(f"[threads] chat failed ({resp.status}): {(await resp.text())[:200]}")
