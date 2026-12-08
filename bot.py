@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.7.0"
+__version__ = "1.8.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -108,6 +108,14 @@ GEMINI_API_URL = (
 CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
 CLOUDFLARE_API_TOKEN  = os.getenv("CLOUDFLARE_API_TOKEN", "")
 CLOUDFLARE_API_BASE   = os.getenv("CLOUDFLARE_API_BASE", "https://api.cloudflare.com/client/v4").rstrip("/")
+
+# Local Stable Diffusion (SD Forge, A1111-compatible API) — primary image
+# provider for ?dream / ?sigil when reachable; Cloudflare stays as fallback.
+# Forge must be running with --api. LOCAL_SD_CHECKPOINT is the checkpoint
+# file name as Forge shows it in its model list.
+LOCAL_SD_URL        = os.getenv("LOCAL_SD_URL", "http://127.0.0.1:7860").rstrip("/")
+LOCAL_SD_ENABLED    = os.getenv("LOCAL_SD_ENABLED", "1") == "1"
+LOCAL_SD_CHECKPOINT = os.getenv("LOCAL_SD_CHECKPOINT", "dreamlike-diffusion-1.0.safetensors")
 
 # Both platforms: byte limit (not char limit — glyphs are multi-byte UTF-8)
 HARD_LIMIT = 1900
@@ -2091,7 +2099,56 @@ class CybermancyCore:
             f"{lore_section}{pdf_context}"
         )
 
-    # ── Image generation: Cloudflare Workers AI only (free) ───────────────────
+    # ── Image generation: local SD Forge first, Cloudflare fallback ─────────
+
+    async def _local_sd_image(self, prompt: str, mode: str = "dream") -> Optional[bytes]:
+        """Generate an image via local SD Forge (A1111-compatible API).
+
+        POST {LOCAL_SD_URL}/sdapi/v1/txt2img with the Dreamlike Diffusion
+        checkpoint (override_settings, so Forge's selected model is left
+        alone). 512x512, 25 steps, DPM++ 2M Karras, cfg 7, random seed per
+        call — each dream is a fresh read. The reply is JSON whose
+        images[0] is a base64 PNG. Returns image bytes, or None on any
+        failure (Forge down, non-200, no image) so the caller falls back
+        to Cloudflare. Forge must be running with --api.
+        """
+        if not LOCAL_SD_ENABLED:
+            return None
+        if mode == "sigil":
+            full = (f"mystical sigil, {prompt}, dreamlikeart, sacred geometry, "
+                    "esoteric symbol, monochrome white ink on black background, "
+                    "high contrast, vector art, no text")
+        else:
+            full = (f"{prompt}, dreamlikeart, mystical, occult, sacred geometry, "
+                    "dreamlike, esoteric, glyphic, cosmic")
+        body = {
+            "prompt": full[:2048],
+            "negative_prompt": "blurry, low quality, distorted, deformed, text, watermark, signature",
+            "steps": 25,
+            "width": 512,
+            "height": 512,
+            "sampler_name": "DPM++ 2M Karras",
+            "cfg_scale": 7,
+            "seed": -1,
+            "batch_size": 1,
+            "n_iter": 1,
+            "override_settings": {"sd_model_checkpoint": LOCAL_SD_CHECKPOINT},
+        }
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as session:
+                async with session.post(f"{LOCAL_SD_URL}/sdapi/v1/txt2img", json=body) as resp:
+                    if resp.status != 200:
+                        print(f"[Local SD] {resp.status}: {(await resp.text())[:300]}")
+                        return None
+                    data = await resp.json()
+                    images = data.get("images") or []
+                    if not images:
+                        print("[Local SD] No image in response.")
+                        return None
+                    return base64.b64decode(images[0])
+        except Exception as e:
+            print(f"[Local SD] Error: {e}")
+            return None
 
     async def _cloudflare_image(self, prompt: str, mode: str = "dream") -> Optional[bytes]:
         """Generate an image via Cloudflare Workers AI, FLUX.1-schnell.
@@ -2142,8 +2199,14 @@ class CybermancyCore:
             return None
 
     async def generate_image(self, prompt: str, mode: str = "dream") -> Optional[bytes]:
-        # Cloudflare Workers AI is the only image provider — no Pollinations,
-        # no Gemini, no Stable Diffusion host.
+        # Local SD Forge first; Cloudflare Workers AI stays as the fallback
+        # (kept intact below) when Forge is down, errors, or is disabled.
+        # No Pollinations, no Gemini.
+        if LOCAL_SD_ENABLED:
+            img = await self._local_sd_image(prompt, mode)
+            if img:
+                return img
+            print("[Local SD] Falling back to Cloudflare Workers AI.")
         return await self._cloudflare_image(prompt, mode)
 
 
@@ -2829,10 +2892,11 @@ async def d_quota(ctx: discord_commands.Context):
 
 @discord_bot.command("dream")
 async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
-    # Images are Cloudflare Workers AI only — needs CLOUDFLARE_ACCOUNT_ID +
-    # CLOUDFLARE_API_TOKEN in .env, otherwise the command reports not configured.
-    if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
-        return await ctx.send("Image generation not configured — set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env (free Cloudflare account, Workers AI).")
+    # Images are local SD Forge first (needs Forge running with --api),
+    # Cloudflare Workers AI as fallback — needs CLOUDFLARE_ACCOUNT_ID +
+    # CLOUDFLARE_API_TOKEN in .env. Either one configured is enough.
+    if not LOCAL_SD_ENABLED and not (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN):
+        return await ctx.send("Image generation not configured — start SD Forge with --api, or set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env (free Cloudflare account, Workers AI).")
     if not prompt:
         return await ctx.send("Provide a prompt.")
     async with ctx.typing():
@@ -2852,10 +2916,9 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
 
 @discord_bot.command("sigil")
 async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
-    # Images are Cloudflare Workers AI only — needs CLOUDFLARE_ACCOUNT_ID +
-    # CLOUDFLARE_API_TOKEN in .env, otherwise the command reports not configured.
-    if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
-        return await ctx.send("Image generation not configured — set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env (free Cloudflare account, Workers AI).")
+    # Same image routing as ?dream: local SD Forge first, Cloudflare fallback.
+    if not LOCAL_SD_ENABLED and not (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN):
+        return await ctx.send("Image generation not configured — start SD Forge with --api, or set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env (free Cloudflare account, Workers AI).")
     if not prompt:
         return await ctx.send("Provide a prompt.")
     async with ctx.typing():
@@ -3191,7 +3254,7 @@ async def d_status(ctx: discord_commands.Context):
         f"Local (AnythingLLM): {'✅ ' + ANYTHINGLLM_WORKSPACE if ANYTHINGLLM_API_KEY else '❌'} | "
         f"Claude: {'✅' if ANTHROPIC_API_KEY else '❌'} | "
         f"Gemini: {'✅' if GEMINI_API_KEY else '❌'} | "
-        f"Images: {'Cloudflare Workers AI ✅ (free)' if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else '— (set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)'}"
+        f"Images: {'Local SD ✅ (primary)' if LOCAL_SD_ENABLED else 'Local SD off'} / {'Cloudflare ✅ fallback' if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else 'Cloudflare — (set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)'}\n"
         f"QRNG: ✅ Workers (ANU · LfDR · NQSN · QbitSeed) + DRAND control — no keys in .env"
     )
 
