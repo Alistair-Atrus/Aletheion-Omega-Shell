@@ -8,7 +8,7 @@ It is **Discord-only** (no Stoat, no other platform), free to use, with no tiers
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.7.0**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.8.0**.
 
 ## What it does
 
@@ -51,7 +51,7 @@ Keys the bot generates are saved to `cybermancy/collapse_keys/` on the host, so 
 - `?dream <prompt>` — generates a dreamlike image from a prompt
 - `?sigil <prompt>` — generates a monochrome sigil (white ink on black, sacred geometry)
 
-Images are generated with **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. It needs a Cloudflare account ID and API token; see step 6 below.
+Images are generated locally first with **SD Forge** (Dreamlike Diffusion 1.0 — an SD 1.5 fine-tune, painterly and surreal, 512×512), free and offline. If Forge isn't running, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. The fallback needs a Cloudflare account ID and API token; see step 6 below.
 
 **Daily limit:** a free Cloudflare account gets **10,000 Neurons a day**, which covers about **173 images a day** (one 1024×1024 image at 4 steps costs ~57.6 Neurons). The allowance resets daily at **00:00 UTC**; once it's used up, image requests fail until the next reset — the bot will say the image failed, and `?dream` / `?sigil` work again the next day.
 
@@ -185,9 +185,9 @@ This is what makes the AI commands (`?query`, `?gk`, `?scry`, and the rest) work
 
 The bot uses AnythingLLM's native thread API for per-user threads (see above), falling back to the OpenAI-compatible endpoint if threads are disabled or fail, then to Claude and Gemini if those keys are set.
 
-### 6. Images — Cloudflare Workers AI (free)
+### 6. Images — local SD Forge first, Cloudflare fallback (free)
 
-`?dream` and `?sigil` use **Cloudflare Workers AI** (FLUX.1-schnell). A free Cloudflare account gets 10,000 Neurons a day — about 173 images a day — with no watermark and no credit card. The allowance resets daily at 00:00 UTC, and once it's used up, image requests fail until the next reset.
+`?dream` and `?sigil` generate locally first with **SD Forge** running on the same PC (Dreamlike Diffusion 1.0 checkpoint, 512×512, 25 steps). Forge must be running with `--api`; the bot talks to it at `http://127.0.0.1:7860` by default (`LOCAL_SD_URL` in `.env` to change it, `LOCAL_SD_ENABLED=0` to turn local generation off, `LOCAL_SD_CHECKPOINT` to pick another checkpoint). If Forge is down or errors, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell). A free Cloudflare account gets 10,000 Neurons a day — about 173 images a day — with no watermark and no credit card. The allowance resets daily at 00:00 UTC, and once it's used up, fallback image requests fail until the next reset.
 
 1. Sign up or log in at [dash.cloudflare.com](https://dash.cloudflare.com).
 2. In the left sidebar, open **AI → Workers AI**, click **Use REST API**, then **Create a Workers AI API Token**.
@@ -198,7 +198,7 @@ CLOUDFLARE_ACCOUNT_ID=
 CLOUDFLARE_API_TOKEN=
 ```
 
-Paste them yourself — never in chat, and never in code. Without them, `?dream` and `?sigil` report that image generation is not configured.
+Paste them yourself — never in chat, and never in code. Without them the Cloudflare fallback is off — `?dream` and `?sigil` still work while Forge is running, and report that image generation is not configured only if Forge is down too.
 
 Why not Nano Banana? Google's Gemini API has no free tier for image generation — every Nano Banana model bills per image. Cloudflare is the free route that still gives a fresh, unwatermarked image every time.
 
