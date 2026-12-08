@@ -10,7 +10,17 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.7.0] — No system block on a thread's first message (local draft, 2026-12-07, NOT pushed)
+## [1.8.0] — Local SD Forge images for ?dream / ?sigil, Cloudflare fallback (DRAFT 2026-12-07, not yet pushed)
+
+- **?dream and ?sigil now generate locally first.** The bot calls local SD Forge (A1111-compatible API, POST /sdapi/v1/txt2img) with the Dreamlike Diffusion 1.0 checkpoint — 512x512, 25 steps, DPM++ 2M Karras, cfg 7, random seed per call, trigger word `dreamlikeart` appended to both prompts. The checkpoint is selected per call via override_settings, so Forge's selected model is left alone.
+- **Cloudflare Workers AI is kept intact as the fallback.** Any local failure (Forge down, non-200, no image, disabled) falls back to the existing Flux path, whose code is unchanged (verified identical to 1.7.0). If both fail, the command reports failure as before.
+- **Config (new .env, all optional):** LOCAL_SD_URL (default http://127.0.0.1:7860), LOCAL_SD_ENABLED (default 1), LOCAL_SD_CHECKPOINT (default dreamlike-diffusion-1.0.safetensors). Forge must be running with --api. No .env change is needed to install: with Forge absent, every ?dream falls back to Cloudflare after an instant connection-refused.
+- **?sigil rides along** on the shared generate_image helper, same local-first routing.
+- **?status** now shows the image routing (Local SD primary / Cloudflare fallback) instead of Cloudflare alone; the Images/QRNG line break is fixed (was rendering on one line).
+- **Install:** copy `bot-1.8.0.py` over `bot.py`, restart, `?status` 1.8.0. No prompt re-paste, no `?reload`. Local images activate automatically once Forge is running with --api; until then Cloudflare serves every ?dream.
+- **Verified:** 34/34 mock checks (local-up dream/sigil bodies exact, Forge-down and Forge-500 fall back to Cloudflare, disabled skips local, both-down returns None, Cloudflare code identical to 1.7.0).
+
+## [1.7.0] — No system block on a thread's first message (PUSHED 2026-12-07, tag v1.7.0 → dc451e8d, bot.py f6af38f7)
 
 - **The first message in a fresh thread no longer carries the [SYSTEM] block.** The thread endpoint takes no system field, so the bot used to embed the full system (rules + glyph map JSON + lore) in the first message. The workspace prompt already carries the rules and the glyph map, so now the first message sends only the user's text plus the per-command instruction and the SESSION and LORE sections — the parts the workspace prompt does not carry. The rules and the map JSON are skipped; the full system (with the map) first arrives at the 11th turn (or the next refresh flag). The 11th/21st refresher cadence and the refresh_system flag are unchanged.
 - **?gk is unaffected on turn 1:** the GLYPH INDEX rides after the INSTRUCTION marker, so the numbers are still sent on the first message.
