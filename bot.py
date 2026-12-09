@@ -6,7 +6,7 @@
 ╚══════════════════════════════════════════════════════════╝
 
 GLYPH MAP FILE
-  cybermancy/glyphs/glyph_map.json (139 glyphs, included in the repo)
+  cybermancy/glyphs/glyph_map.json (140 glyphs, included in the repo)
   The bot loads it on startup. Use ?reload to hot-reload without restarting.
 
 ACCESS
@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.9.0"
+__version__ = "1.10.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
