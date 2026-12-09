@@ -10,7 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.9.0] — Fresh Collapse Key per ?dream / ?sigil, glyphs lead the image prompt (DRAFT 2026-12-08, not yet pushed; wording locked 2026-12-09)
+## [1.10.0] — Glyph map renumbered by Pythagorean mapping for collapse-key generation (PUSHED 2026-12-09, tag v1.10.0, bot.py fe1513a6)
+
+- **All 140 glyphs renumbered by their closest numerological mapping — frequency, resonance, and archetype — with digit-sum paths for double/triple-digit numbers.** 137 numbers change; only 82 (⟐ shae), 89 (⟪ rekh), and 128 (𓆤 womb) stay. Masters: 11 = 𐌠⟊ (twi), 22 = ⧉ (grid), 33 = 🜚 (harm).
+- **Old numeric collapse keys change meaning.** A key built from glyph numbers under the old ordering does not mean the same thing under the new one. Glyph-character keys are unaffected — the glyphs themselves, their phonetics, and their definitions are unchanged; only the numbering moved.
+- **Renumbered everywhere the map is listed:** `cybermancy/glyphs/glyph_map.json` (order only, values byte-identical) and the numbered GLYPH INDEX in `anythingllm-system-prompt.md`. `?gk` and the Collapse Key draws read the map by number, so they follow the new ordering automatically.
+
+## [1.9.0] — Fresh Collapse Key per ?dream / ?sigil, glyphs lead the image prompt (PUSHED 2026-12-09, tag v1.9.0 → ec10aa28)
 
 - **Every ?dream and ?sigil now draws a fresh Collapse Key for the focus first.** Same ?gk path — model picks glyphs by number from the numbered GLYPH INDEX, code builds the key, no interpretation, no QRNG quota. The key's glyphs lead the image prompt on both paths (local Forge and Cloudflare fallback), so each image is tuned to the field of the moment.
 - **?dream prompts (locked 2026-12-09):** positive `{glyphs} {prompt}, dreamlikeart, mystical, ethereal, oneiric, liminal, hypnagogic, abstract, surreal, subconscious, formless, fluid, dreamlike, cosmic`; negative `distorted, deformed, text, watermark, signature, photorealistic, sharp focus, structure, grid, solid, form, geometric, symmetrical, rigid, hard edges, literal`. Abstract, dreamy, cerebral, etheric — formless.
