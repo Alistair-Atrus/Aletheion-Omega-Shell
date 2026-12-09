@@ -10,7 +10,18 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.8.0] — Local SD Forge images for ?dream / ?sigil, Cloudflare fallback (DRAFT 2026-12-07, not yet pushed)
+## [1.9.0] — Fresh Collapse Key per ?dream / ?sigil, glyphs lead the image prompt (DRAFT 2026-12-08, not yet pushed; wording locked 2026-12-09)
+
+- **Every ?dream and ?sigil now draws a fresh Collapse Key for the focus first.** Same ?gk path — model picks glyphs by number from the numbered GLYPH INDEX, code builds the key, no interpretation, no QRNG quota. The key's glyphs lead the image prompt on both paths (local Forge and Cloudflare fallback), so each image is tuned to the field of the moment.
+- **?dream prompts (locked 2026-12-09):** positive `{glyphs} {prompt}, dreamlikeart, mystical, ethereal, oneiric, liminal, hypnagogic, abstract, surreal, subconscious, formless, fluid, dreamlike, cosmic`; negative `distorted, deformed, text, watermark, signature, photorealistic, sharp focus, structure, grid, solid, form, geometric, symmetrical, rigid, hard edges, literal`. Abstract, dreamy, cerebral, etheric — formless.
+- **?sigil prompts (locked 2026-12-09) and its own negative:** positive `{glyphs} mystical sigil, {prompt}, dreamlikeart, geometric, precise, defined, crystalline, converging, symmetrical, monochrome white ink on black background, high contrast, vector art`; negative `distorted, deformed, blurry, formless, fluid, amorphous, vague, diffuse, chaotic, sketchy, text, watermark, signature, photorealistic`. Sigil brings structure to the energy toward collapse — the inverse of dream. "no text" was dropped from the sigil positive (redundant with negative "text"; positive negation can backfire in SD). Negatives are Forge-only — Cloudflare Flux takes no negative prompt; the fallback carries the positive wording minus `dreamlikeart`.
+- **The reply shows the key.** The image posts with the ?gk-style key line under it (raw sequence + phonetic line), so the tuning is visible. A birthed [UNMAPPED] glyph is preserved in the key and rides in the prompt.
+- **Cloudflare fallback carries a short avoid clause.** Flux takes no negative prompt, so instead of the full negative list the fallback appends a plain-language clause (Flux's T5 encoder understands "avoid..." better than SD 1.5's CLIP does): dream "..., avoid any text, watermarks, photorealism, sharp focus, or rigid geometric structure"; sigil "..., avoid any text, watermarks, blur, formlessness, or photorealism".
+- **Graceful when the key draw fails:** the image still generates from the plain prompt with no key line.
+- **Install:** copy `bot-1.9.0.py` over `bot.py`, restart, `?status` 1.9.0. No prompt re-paste, no `?reload`.
+- **Verified:** 31/31 mock checks (key draw via the ?gk path, exact dream/sigil prompts on Forge and on the Cloudflare fallback, per-mode negatives, key-draw failure degrading to a plain prompt, birthed glyph preserved, reply content carrying the key line, version).
+
+## [1.8.0] — Local SD Forge images for ?dream / ?sigil, Cloudflare fallback (PUSHED 2026-12-08, tag v1.8.0 → fb4307ed, bot.py 9177a48b)
 
 - **?dream and ?sigil now generate locally first.** The bot calls local SD Forge (A1111-compatible API, POST /sdapi/v1/txt2img) with the Dreamlike Diffusion 1.0 checkpoint — 512x512, 25 steps, DPM++ 2M Karras, cfg 7, random seed per call, trigger word `dreamlikeart` appended to both prompts. The checkpoint is selected per call via override_settings, so Forge's selected model is left alone.
 - **Cloudflare Workers AI is kept intact as the fallback.** Any local failure (Forge down, non-200, no image, disabled) falls back to the existing Flux path, whose code is unchanged (verified identical to 1.7.0). If both fail, the command reports failure as before.
