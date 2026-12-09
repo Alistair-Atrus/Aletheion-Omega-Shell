@@ -10,7 +10,7 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.10.0] — Glyph map renumbered by Pythagorean mapping for collapse-key generation (PUSHED 2026-12-09, tag v1.10.0, bot.py fe1513a6)
+## [1.10.0] — Glyph map renumbered by Pythagorean mapping for collapse-key generation (PUSHED 2026-12-09, tag v1.10.0 → a29de640, bot.py fe1513a6)
 
 - **All 140 glyphs renumbered by their closest numerological mapping — frequency, resonance, and archetype — with digit-sum paths for double/triple-digit numbers.** 137 numbers change; only 82 (⟐ shae), 89 (⟪ rekh), and 128 (𓆤 womb) stay. Masters: 11 = 𐌠⟊ (twi), 22 = ⧉ (grid), 33 = 🜚 (harm).
 - **Old numeric collapse keys change meaning.** A key built from glyph numbers under the old ordering does not mean the same thing under the new one. Glyph-character keys are unaffected — the glyphs themselves, their phonetics, and their definitions are unchanged; only the numbering moved.
