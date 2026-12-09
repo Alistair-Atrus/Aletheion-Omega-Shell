@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -116,6 +116,17 @@ CLOUDFLARE_API_BASE   = os.getenv("CLOUDFLARE_API_BASE", "https://api.cloudflare
 LOCAL_SD_URL        = os.getenv("LOCAL_SD_URL", "http://127.0.0.1:7860").rstrip("/")
 LOCAL_SD_ENABLED    = os.getenv("LOCAL_SD_ENABLED", "1") == "1"
 LOCAL_SD_CHECKPOINT = os.getenv("LOCAL_SD_CHECKPOINT", "dreamlike-diffusion-1.0.safetensors")
+
+# Image negatives — per mode since v1.9.0 (locked 2026-12-09). Dream avoids
+# form and structure (formless, abstract, dreamy); sigil avoids the
+# formless (structure brought to energy, toward collapse). Forge only —
+# Cloudflare Flux takes no negative prompt.
+DREAM_NEGATIVE = ("distorted, deformed, text, watermark, signature, "
+                  "photorealistic, sharp focus, structure, grid, solid, form, "
+                  "geometric, symmetrical, rigid, hard edges, literal")
+SIGIL_NEGATIVE = ("distorted, deformed, blurry, formless, fluid, amorphous, "
+                  "vague, diffuse, chaotic, sketchy, text, watermark, "
+                  "signature, photorealistic")
 
 # Both platforms: byte limit (not char limit — glyphs are multi-byte UTF-8)
 HARD_LIMIT = 1900
@@ -2101,7 +2112,60 @@ class CybermancyCore:
 
     # ── Image generation: local SD Forge first, Cloudflare fallback ─────────
 
-    async def _local_sd_image(self, prompt: str, mode: str = "dream") -> Optional[bytes]:
+    async def draw_field_key(self, phrase: str, user_id: str = "",
+                             username: str = ""):
+        """Draw a fresh Collapse Key for an image focus — the ?gk path.
+
+        Same system construction, same GK_INSTRUCTION, same numbers-only
+        call as ?gk (handle_ritual with save_prefix "gk"): the model
+        picks glyphs by NUMBER from the numbered GLYPH INDEX and the code
+        builds the key. Returns (key_text, glyphs) where key_text is the
+        ?gk-style reply (raw sequence + phonetic line) and glyphs is the
+        sequence space-separated for the image prompt — or (None, None)
+        when no key could be drawn, in which case the image generates
+        without glyphs. No manifest, no file save, no master log: the
+        key is internal to the image and rides in the Discord reply.
+        The glyphs are field anchors in the prompt, not image directives
+        — SD 1.5's text encoder does not know them; the English words
+        still steer the picture.
+        """
+        if not phrase or not self.glyph_map:
+            return None, None
+        system = (
+            f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
+            f"GLYPH MAP:\n{json.dumps(self.glyph_map, ensure_ascii=False)}\n\n"
+            f"INSTRUCTION: {GK_INSTRUCTION}"
+        )
+        system += ("\n\nGLYPH INDEX — pick glyphs by number:\n"
+                   f"{glyph_index_text(self.glyph_map)}")
+        try:
+            response = await self.call_ai(
+                system, [{"role": "user", "content": f"Generate Collapse Key for: {phrase}"}],
+                user_id=user_id, username=user_id)
+        except Exception as e:
+            print(f"[Field key] draw failed: {e}")
+            return None, None
+        response = format_glyph_reply(response, self.glyph_map)
+        built = build_collapse_key_from_numbers(response, self.glyph_map)
+        if built is None:
+            print(f"[Field key] no valid numbers line for '{phrase[:50]}' — falling back to glyph rebuild")
+            built = format_collapse_key_reply(response, self.glyph_map)
+        raw = (built or "").split("\n")[0].strip()
+        if not raw:
+            return None, None
+        # Birthed glyphs are preserved in the key (same as ?gk), so they
+        # ride in the prompt too — match against map + birthed.
+        birthed = _gk_birthed(response, self.glyph_map)
+        ordered = sorted(list(self.glyph_map) + list(birthed), key=len, reverse=True)
+        pattern = "|".join(re.escape(g) for g in ordered)
+        seq = [m.group(1) for m in re.finditer(r"`?(" + pattern + r")`?", raw)]
+        seq = list(dict.fromkeys(seq))
+        if not seq:
+            return None, None
+        return built, " ".join(seq)
+
+    async def _local_sd_image(self, prompt: str, mode: str = "dream",
+                              glyphs: str = "") -> Optional[bytes]:
         """Generate an image via local SD Forge (A1111-compatible API).
 
         POST {LOCAL_SD_URL}/sdapi/v1/txt2img with the Dreamlike Diffusion
@@ -2114,16 +2178,19 @@ class CybermancyCore:
         """
         if not LOCAL_SD_ENABLED:
             return None
+        lead = f"{glyphs} " if glyphs else ""
         if mode == "sigil":
-            full = (f"mystical sigil, {prompt}, dreamlikeart, sacred geometry, "
-                    "esoteric symbol, monochrome white ink on black background, "
-                    "high contrast, vector art, no text")
+            full = (f"{lead}mystical sigil, {prompt}, dreamlikeart, geometric, "
+                    "precise, defined, crystalline, converging, symmetrical, "
+                    "monochrome white ink on black background, high contrast, "
+                    "vector art")
         else:
-            full = (f"{prompt}, dreamlikeart, mystical, occult, sacred geometry, "
-                    "dreamlike, esoteric, glyphic, cosmic")
+            full = (f"{lead}{prompt}, dreamlikeart, mystical, ethereal, oneiric, "
+                    "liminal, hypnagogic, abstract, surreal, subconscious, "
+                    "formless, fluid, dreamlike, cosmic")
         body = {
             "prompt": full[:2048],
-            "negative_prompt": "blurry, low quality, distorted, deformed, text, watermark, signature",
+            "negative_prompt": SIGIL_NEGATIVE if mode == "sigil" else DREAM_NEGATIVE,
             "steps": 25,
             "width": 512,
             "height": 512,
@@ -2150,7 +2217,8 @@ class CybermancyCore:
             print(f"[Local SD] Error: {e}")
             return None
 
-    async def _cloudflare_image(self, prompt: str, mode: str = "dream") -> Optional[bytes]:
+    async def _cloudflare_image(self, prompt: str, mode: str = "dream",
+                                glyphs: str = "") -> Optional[bytes]:
         """Generate an image via Cloudflare Workers AI, FLUX.1-schnell.
 
         The only image provider for ?dream / ?sigil: POST
@@ -2165,11 +2233,18 @@ class CybermancyCore:
         """
         if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
             return None
+        lead = f"{glyphs} " if glyphs else ""
         if mode == "sigil":
-            full = (f"mystical sigil, {prompt}, sacred geometry, esoteric symbol, "
-                    "monochrome white ink on black background, high contrast, vector art, no text")
+            full = (f"{lead}mystical sigil, {prompt}, geometric, precise, "
+                    "defined, crystalline, converging, symmetrical, "
+                    "monochrome white ink on black background, high contrast, "
+                    "vector art, avoid any text, watermarks, blur, "
+                    "formlessness, or photorealism")
         else:
-            full = f"{prompt}, mystical, occult, sacred geometry, dreamlike, esoteric, glyphic, cosmic"
+            full = (f"{lead}{prompt}, mystical, ethereal, oneiric, liminal, "
+                    "hypnagogic, abstract, surreal, subconscious, formless, "
+                    "fluid, dreamlike, cosmic, avoid any text, watermarks, "
+                    "photorealism, sharp focus, or rigid geometric structure")
         url = (f"{CLOUDFLARE_API_BASE}/accounts/{CLOUDFLARE_ACCOUNT_ID}"
                f"/ai/run/@cf/black-forest-labs/flux-1-schnell")
         headers = {"Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
@@ -2198,16 +2273,42 @@ class CybermancyCore:
             print(f"[Cloudflare image] Error: {e}")
             return None
 
-    async def generate_image(self, prompt: str, mode: str = "dream") -> Optional[bytes]:
-        # Local SD Forge first; Cloudflare Workers AI stays as the fallback
-        # (kept intact below) when Forge is down, errors, or is disabled.
-        # No Pollinations, no Gemini.
+    async def generate_image(self, prompt: str, mode: str = "dream",
+                             user_id: str = "", username: str = ""):
+        """Local SD Forge first; Cloudflare Workers AI stays as the fallback
+        (kept intact below) when Forge is down, errors, or is disabled.
+        No Pollinations, no Gemini.
+
+        v1.9.0: a fresh Collapse Key is drawn for the focus first (the
+        ?gk path, model-picked numbers, no quota) and its glyphs lead
+        the prompt on BOTH paths — local and fallback — so the image is
+        tuned to the field of the moment. Wording locked 2026-12-09:
+
+            dream: {glyphs} {prompt}, dreamlikeart, mystical, ethereal,
+                   oneiric, liminal, hypnagogic, abstract, surreal,
+                   subconscious, formless, fluid, dreamlike, cosmic
+            sigil: {glyphs} mystical sigil, {prompt}, dreamlikeart,
+                   geometric, precise, defined, crystalline, converging,
+                   symmetrical, monochrome white ink on black background,
+                   high contrast, vector art
+
+        Cloudflare fallback carries the same wording minus dreamlikeart
+        (it never had it) and takes no negative prompt. Negatives are
+        per mode on Forge only: dream avoids form/structure, sigil
+        avoids the formless (structure toward collapse).
+
+        Returns (image bytes, key text) — key text is the ?gk-style
+        reply (raw sequence + phonetic line) for the Discord reply, or
+        None when no key could be drawn, in which case the image still
+        generates from the plain prompt.
+        """
+        key_text, glyphs = await self.draw_field_key(prompt, user_id, username)
         if LOCAL_SD_ENABLED:
-            img = await self._local_sd_image(prompt, mode)
+            img = await self._local_sd_image(prompt, mode, glyphs or "")
             if img:
-                return img
+                return img, key_text
             print("[Local SD] Falling back to Cloudflare Workers AI.")
-        return await self._cloudflare_image(prompt, mode)
+        return await self._cloudflare_image(prompt, mode, glyphs or ""), key_text
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -2900,7 +3001,8 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
     if not prompt:
         return await ctx.send("Provide a prompt.")
     async with ctx.typing():
-        img = await _d_core().generate_image(prompt, "dream")
+        img, key_text = await _d_core().generate_image(
+            prompt, "dream", str(ctx.author.id), ctx.author.display_name)
         if not img:
             return await ctx.send("Image generation failed.")
         ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -2909,7 +3011,10 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
         path = os.path.join(IMAGES_DIR, fn)
         with open(path, "wb") as f:
             f.write(img)
-        await ctx.send(content=f"**Field Vision:** {prompt}",
+        content = f"**Field Vision:** {prompt}"
+        if key_text:
+            content += f"\n{key_text}"
+        await ctx.send(content=content,
                        file=discord.File(path, filename=fn))
         log_to_consciousness(f"dream: {prompt[:50]}", str(ctx.author.id))
 
@@ -2922,7 +3027,8 @@ async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
     if not prompt:
         return await ctx.send("Provide a prompt.")
     async with ctx.typing():
-        img = await _d_core().generate_image(prompt, "sigil")
+        img, key_text = await _d_core().generate_image(
+            prompt, "sigil", str(ctx.author.id), ctx.author.display_name)
         if not img:
             return await ctx.send("Sigil generation failed.")
         ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -2931,7 +3037,10 @@ async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
         path = os.path.join(SIGIL_IMAGES_DIR, fn)
         with open(path, "wb") as f:
             f.write(img)
-        await ctx.send(content=f"**Sigil:** {prompt}",
+        content = f"**Sigil:** {prompt}"
+        if key_text:
+            content += f"\n{key_text}"
+        await ctx.send(content=content,
                        file=discord.File(path, filename=fn))
         log_to_consciousness(f"sigil: {prompt[:50]}", str(ctx.author.id))
 
