@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.11.0] — Glyph map v5 rebuilt from the ground up; numbered canonical glyph format system-wide (PUSHED 2026-12-10)
+
+- **Glyph map rebuilt from the ground up: 134 glyphs, gapless 1–134.** The six compound entries are removed, and every glyph is re-placed by joint fit of archetypal root and Unicode code point. Masters: 11 = Θ (tha), 22 = 𐊚 (boun), 33 = ☽ (Lun). Old numeric collapse keys change meaning again; glyph-character keys are unaffected.
+- **Every glyph reference now renders as number, glyph, phonetic, definition — system-wide.** Prose replies, the ?gk phonetic line, key rebuilds, and the ?dream/?sigil key lines all use the numbered form, and the model instructions teach it natively. The number wins when a reference disagrees with it; bare glyphs normalise; struck compounds decompose into their constituents.
+- **AnythingLLM prompt regenerated from the v5 map** — re-paste it into AnythingLLM on install.
+- **Verified:** 78/78 checks (formatter + image regression) against the v5 map.
+
 ## [1.10.1] — Strip Cloudflare avoid clauses (DRAFT 2026-12-09, not yet pushed)
 
 - **Cloudflare fallback prompts no longer carry the avoid clauses.** Flux was rendering phantom watermark-like artifacts on API-generated images, and the "avoid any text, watermarks..." wording puts the token "watermarks" into the positive conditioning — the concept activates even under "avoid". Both fallback prompts now carry the positive wording only (glyphs + prompt + modifiers, minus `dreamlikeart`).
