@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.10.0"
+__version__ = "1.10.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2238,13 +2238,11 @@ class CybermancyCore:
             full = (f"{lead}mystical sigil, {prompt}, geometric, precise, "
                     "defined, crystalline, converging, symmetrical, "
                     "monochrome white ink on black background, high contrast, "
-                    "vector art, avoid any text, watermarks, blur, "
-                    "formlessness, or photorealism")
+                    "vector art")
         else:
             full = (f"{lead}{prompt}, mystical, ethereal, oneiric, liminal, "
                     "hypnagogic, abstract, surreal, subconscious, formless, "
-                    "fluid, dreamlike, cosmic, avoid any text, watermarks, "
-                    "photorealism, sharp focus, or rigid geometric structure")
+                    "fluid, dreamlike, cosmic")
         url = (f"{CLOUDFLARE_API_BASE}/accounts/{CLOUDFLARE_ACCOUNT_ID}"
                f"/ai/run/@cf/black-forest-labs/flux-1-schnell")
         headers = {"Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
