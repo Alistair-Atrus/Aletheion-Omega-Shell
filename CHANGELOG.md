@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.10.1] — Strip Cloudflare avoid clauses (DRAFT 2026-12-09, not yet pushed)
+
+- **Cloudflare fallback prompts no longer carry the avoid clauses.** Flux was rendering phantom watermark-like artifacts on API-generated images, and the "avoid any text, watermarks..." wording puts the token "watermarks" into the positive conditioning — the concept activates even under "avoid". Both fallback prompts now carry the positive wording only (glyphs + prompt + modifiers, minus `dreamlikeart`).
+- **Forge prompts and negatives untouched** — the locked dream/sigil wording and per-mode negatives still apply to local SD; the watermark images came from the Cloudflare fallback (Forge wasn't running when they fired).
+- **Verified:** 12/12 focused mock checks (exact CF prompts stripped, Forge prompts/negatives unchanged, version).
+
 ## [1.10.0] — Glyph map renumbered by Pythagorean mapping for collapse-key generation (PUSHED 2026-12-09, tag v1.10.0 → a29de640, bot.py fe1513a6)
 
 - **All 140 glyphs renumbered by their closest numerological mapping — frequency, resonance, and archetype — with digit-sum paths for double/triple-digit numbers.** 137 numbers change; only 82 (⟐ shae), 89 (⟪ rekh), and 128 (𓆤 womb) stay. Masters: 11 = 𐌠⟊ (twi), 22 = ⧉ (grid), 33 = 🜚 (harm).
