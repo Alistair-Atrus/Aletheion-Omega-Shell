@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.11.1"
+__version__ = "1.11.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1443,6 +1443,49 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         _canon = _false_birth_line(_line)
         text = text.replace(f"\x00UNMAPPED{_i}\x00",
                             _canon if _canon is not None else _line)
+
+    # v1.11.2 — one meaning per reference. A pair step inserts the
+    # canonical triple but leaves the model's own (meaning) behind, so
+    # the reference repeats its meaning: "`Θ` `tha` (observer of
+    # collapse)" becomes "`11` `Θ` `tha` (observer of Collapse)
+    # (observer of collapse)". The model wrote the meaning once; the
+    # formatter added a second copy. A parenthetical after a canonical
+    # triple is the meaning slot — the model's own rendering of the
+    # same reference — so it is an echo when it names one of this
+    # glyph's meanings, and it is dropped. The same for a bare
+    # " phonetic (meaning)" after the triple (the bare-pair shape
+    # step F leaves behind). Anything else is prose or an invented
+    # meaning and is left alone: a parens that names no clause of
+    # the glyph's definition stays, as does a phonetic word that is
+    # not this glyph's.
+    def _is_meaning_of(g, s):
+        s = (s or "").strip().strip("`")
+        if not s:
+            return False
+        low = s.lower()
+        for clause in re.split(r"[;,|]", glyph_map[g].get("definition", "")):
+            c = clause.strip().lower()
+            if c and (low == c or (len(low) >= 3 and low in c)):
+                return True
+        return False
+    def _collapse_echo(m):
+        g = m.group(2)
+        if g not in glyph_map:
+            return m.group(0)
+        if m.group(4) is not None:
+            # " phonetic (meaning)": only an echo when the phonetic is
+            # this glyph's and the parens are one of its meanings.
+            if (m.group(4).strip().strip("`").lower()
+                    == glyph_map[g].get("phonetic", "").lower()
+                    and _is_meaning_of(g, m.group(5))):
+                return m.group(1)
+            return m.group(0)
+        if _is_meaning_of(g, m.group(3)):
+            return m.group(1)
+        return m.group(0)
+    text = re.sub(r"(`\d{1,3}` `(" + pattern + r")` `[^`\n]{1,24}` \([^)\n]{1,80}\))"
+                  r"(?:\s*\(([^)\n]{1,80})\)|\s+([A-Za-zÀ-ÿ'’\-]+)\s*\(([^)\n]{1,80})\))",
+                  _collapse_echo, text)
     return text
 
 
