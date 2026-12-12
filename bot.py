@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.11.2"
+__version__ = "1.11.3"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -918,14 +918,19 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
       a bare Greek letter as a letter, so a lone glyph is the glyph.
       Backticked glyphs, glyphs inside a pair, and glyphs inside a
       known compound are not touched by this step.
-    - An invented token (a glyph not in the map) is never dropped and
-      never "corrected" into a real glyph: with a phonetic given it
-      becomes [UNMAPPED]: [glyph] -> phonetic; without one it is left
-      as-is with an [UNMAPPED] marker. Nothing is silently deleted —
-      except an invented label attached to a real number, which the
-      number replaces (the same rule as D3's "Deserialize (reso)").
-      Known struck compounds are the exception to "invented": they are
-      not new glyphs, they decompose (see below).
+    - An invented token (a glyph not in the map) is never dropped.
+      Paired with a known unique phonetic it is a lookalike — the
+      phonetic is the claim and the character is the error — and it
+      renders as that phonetic's glyph (v1.11.3, Alistair's ruling:
+      the lookalikes are unstable placeholders, never stable like a
+      real glyph). With an unknown phonetic it is a genuine birth:
+      it becomes [UNMAPPED]: [glyph] -> phonetic; without one it is
+      left as-is with an [UNMAPPED] marker. Nothing is silently
+      deleted — except an invented label attached to a real number,
+      which the number replaces (the same rule as D3's "Deserialize
+      (reso)"). Known struck compounds are the exception to
+      "invented": they are not new glyphs, they decompose (see
+      below).
     - A plain word attached to a parenthesised KNOWN phonetic — an
       invented label like "Deserialize (reso)" — is normalised to the
       canonical numbered form, so the label cannot reach Discord.
@@ -953,12 +958,13 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     duplicated. A number with a phonetic but no glyph (`3 khris
     (Emergent rise)`) normalises from the phonetic where it is
     unique; the shared `divi` resolves by number. An [UNMAPPED]
-    declaration that names a map entry and offers no new character
-    (`[thün] -> silent flame`) is a false birth and renders as
-    that glyph; a declaration with a new character (℧, ⌺, ⌦) is a
-    genuine birth and is preserved verbatim, even when the phonetic
-    collides with an existing entry — `divi` already proves
-    phonetics can be shared.
+    declaration that names a map entry — by phonetic alone
+    (`[thün] -> silent flame`), by a lookalike character with the
+    glyph's phonetic as its meaning (`[⌺] -> kaul`), or as a
+    canonical blob in the brackets — is a false birth and renders
+    as that glyph (v1.11.3 extends the v1.11.1 rule to lookalikes);
+    a declaration with a new character and a new phonetic/meaning
+    (`[℧] -> 8`) is a genuine birth and is preserved verbatim.
     """
     if not text or not glyph_map:
         return text
@@ -984,6 +990,10 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         _phonetic_to_glyph[_ph] = _g
     unique_phonetic = {ph: g for ph, g in _phonetic_to_glyph.items()
                        if _phonetic_counts.get(ph, 0) == 1}
+    # Lowercase-keyed twin for the lookalike rules below: the model
+    # writes phonetics lowercase (Lun is the one capitalised entry),
+    # and a collision is a collision in either case.
+    _unique_lower = {ph.lower(): g for ph, g in unique_phonetic.items()}
     # All phonetics, shared ones included (`divi` maps to Φ and Ꞩ).
     # The parens after a glyph are only treated as a phonetic when they
     # hold a known one — otherwise they may be the (meaning) of a
@@ -999,34 +1009,97 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     ordered = sorted(glyph_map, key=len, reverse=True)
     pattern = "|".join(re.escape(g) for g in ordered)
 
-    # v1.11.1 (d) False births, pre-pass: an [UNMAPPED] declaration
-    # that names a map entry and offers no new character is not a
-    # birth — the model retrieved a glyph that already exists (thün
-    # is ⟠ at 52) and mislabelled it. It renders as that glyph's
-    # canonical form. A declaration WITH a new character (℧, ⌺, ⌦)
-    # is a genuine birth and is preserved verbatim, even when its
-    # phonetic collides with an existing entry — divi already proves
-    # phonetics can be shared. This runs before the stash so it
-    # catches inline declarations too (scrying prose writes them
-    # mid-sentence, not on their own lines); the stash below then
-    # only ever sees genuine births. The right-hand side after "->"
-    # is the model's meaning, phonetic, or number for the glyph —
-    # it is discarded, the canonical form carries the map's own —
-    # and it is bounded (no terminator, paren, bracket, or next
-    # declaration inside it) so the match never swallows prose.
+    def _decomposed(comp: str) -> str:
+        # A struck compound renders as its constituent glyphs, each
+        # canonical (the decomposition forms are documented at the
+        # loop below; defined here because the false-birth rules use
+        # it too).
+        parts, joiner = _COMPOUND_PARTS[comp]
+        rendered = [formatted(p) if p in glyph_map else p for p in parts]
+        return joiner.join(rendered)
+
+    # v1.11.1 (d) False births, pre-pass, extended in v1.11.3
+    # (Alistair's ruling, 2026-12-11): a declaration that names an
+    # existing glyph is that glyph, however it is dressed — the
+    # phonetic alone ([thün] -> silent flame; thün is ⟠ at 52), the
+    # glyph itself ([⟠] -> 52), a lookalike character with the
+    # glyph's phonetic as its meaning ([⌺] -> kaul; kaul is ⌬), a
+    # canonical blob stuffed in the brackets ([1 ≡ iden (identity)
+    # iden] -> identity), or a struck compound declared whole
+    # ([🜄Ω] -> aquaom). The lookalikes are placeholders, not births:
+    # the same character carries different phonetics across replies
+    # (⌦ -> bak, then reso; ⌺ -> karm, then kaul) and different
+    # characters carry the same phonetic (reso as ⌦ and as 🧵) —
+    # never stable, where a real glyph is. A genuine birth — a new
+    # character with a new phonetic and meaning ([℧] -> 8,
+    # [✿] -> blossom) — is preserved verbatim. This runs before the
+    # stash so it catches inline declarations too (scrying prose
+    # writes them mid-sentence, not on their own lines); the stash
+    # below then only ever sees genuine births. The right-hand side
+    # after "->" is the model's meaning, phonetic, or number for the
+    # glyph, often with prose continuing after it ("-> identity
+    # field"): only the meaning prefix is consumed, the prose
+    # survives. A short gloss that names no meaning is discarded
+    # whole, as before; a long one is prose and is kept.
+    def _consume_meaning_prefix(g: str, rhs: str) -> str:
+        # The unconsumed tail of rhs after the longest prefix naming
+        # one of g's meanings (a definition clause, or its phonetic),
+        # case-insensitive, on a word boundary. "" when the whole rhs
+        # is the meaning; " " + rhs when no meaning prefix matches
+        # and the rhs is long enough to be prose.
+        if not rhs:
+            return ""
+        candidates = [c.strip() for c in
+                      re.split(r"[;,|]", glyph_map[g].get("definition", ""))]
+        candidates.append(glyph_map[g].get("phonetic", ""))
+        low = rhs.lower()
+        best = 0
+        for c in candidates:
+            if c and low.startswith(c.lower()) and len(c) > best:
+                nxt = rhs[len(c):len(c) + 1]
+                if not nxt.isalpha():
+                    best = len(c)
+        if best:
+            return rhs[best:]
+        return "" if len(rhs.split()) <= 6 else " " + rhs
+
     def _false_birth(tok: str, rhs: str):
         t = tok.strip().strip("`")
-        if rhs and len(rhs.split()) > 6:
-            return None
+        rhs = rhs or ""
         if t in unique_phonetic:
-            return formatted(unique_phonetic[t])
+            g = unique_phonetic[t]
+            return formatted(g) + _consume_meaning_prefix(g, rhs)
         if t == "divi":
-            _num = re.search(r"\d{1,3}", rhs or "")
+            _num = re.search(r"\d{1,3}", rhs)
             if _num and int(_num.group(0)) in _number_to_glyph:
-                return formatted(_number_to_glyph[int(_num.group(0))])
+                g = _number_to_glyph[int(_num.group(0))]
+                return formatted(g) + _consume_meaning_prefix(g, rhs)
             return None
         if t in glyph_map:
-            return formatted(t)
+            return formatted(t) + _consume_meaning_prefix(t, rhs)
+        if t in _COMPOUND_PARTS:
+            suffix = "" if rhs.strip().strip("`").lower() in (
+                "aquaom", "twi", "sul", "khaltel", "nind", "shoc") \
+                else (" " + rhs if rhs else "")
+            return _decomposed(t) + suffix
+        # Exactly one distinct map glyph inside the bracket: that
+        # glyph (the canonical-blob form). More than one is left
+        # alone — it is not one reference.
+        inside = {g for g in glyph_map if g in t}
+        if len(inside) == 1:
+            g = next(iter(inside))
+            return formatted(g) + _consume_meaning_prefix(g, rhs)
+        # The bracket ends with a unique phonetic ([93 🧵 reso]).
+        words = t.replace("(", " ").replace(")", " ").split()
+        if words and words[-1].strip("`").lower() in _unique_lower:
+            g = _unique_lower[words[-1].strip("`").lower()]
+            return formatted(g) + _consume_meaning_prefix(g, rhs)
+        # The meaning given opens with a unique phonetic
+        # ([⌺] -> kaul, [⌺] -> karm sigils).
+        rhs_words = rhs.strip().strip("`").split()
+        if rhs_words and rhs_words[0].strip("`").lower() in _unique_lower:
+            g = _unique_lower[rhs_words[0].strip("`").lower()]
+            return formatted(g) + _consume_meaning_prefix(g, rhs)
         return None
 
     def _false_birth_line(line: str):
@@ -1068,11 +1141,8 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     # phonetic or meaning word, and the decomposed glyphs already carry
     # their own. A label that is itself a map glyph is not consumed:
     # it belongs to another construction, and the pair steps below
-    # handle it.
-    def _decomposed(comp: str) -> str:
-        parts, joiner = _COMPOUND_PARTS[comp]
-        rendered = [formatted(p) if p in glyph_map else p for p in parts]
-        return joiner.join(rendered)
+    # handle it. (_decomposed is defined above, with the other
+    # helpers, because the false-birth rules use it too.)
 
     # v1.11.1 (a) Canonical-triple validation: a fully-formed
     # canonical triple `` `N` `glyph` `phonetic` (meaning) `` is
@@ -1081,18 +1151,30 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     # coherent triple the glyph, phonetic and meaning agree and only
     # the number is off, so the glyph is the claim and the number is
     # the error (`16` `Γ` `koll` becomes 15; `9` `Ω` `om` becomes
-    # 134). A glyph not in the map is left alone (genuine birth /
-    # unknown); a struck compound decomposes, as everywhere else.
-    # A gap number is no obstacle — the glyph is in the map, so the
-    # number is re-derived from it. The meaning parens are optional:
-    # a triple written without them normalises the same way, so the
-    # pair step below cannot split it into a duplicated number.
+    # 134). A glyph not in the map with a known unique phonetic is a
+    # lookalike — the phonetic is the claim and the character is the
+    # error (`93` `🧵` `reso` becomes Ӝ; v1.11.3, Alistair's
+    # ruling). A glyph not in the map with an unknown phonetic is
+    # left alone (genuine birth / unknown); a struck compound
+    # decomposes, as everywhere else. A gap number is no obstacle —
+    # the glyph is in the map, so the number is re-derived from it.
+    # The meaning parens are optional: a triple written without them
+    # normalises the same way, so the pair step below cannot split
+    # it into a duplicated number.
     def _canonical_triple(m):
         g = m.group(2)
         if g in glyph_map:
             return formatted(g)
         if g in _COMPOUND_PARTS:
             return _decomposed(g)
+        ph = m.group(3).strip().strip("`").lower()
+        if ph in _unique_lower:
+            return formatted(_unique_lower[ph])
+        if ph == "divi":
+            n = int(m.group(1))
+            if (n in _number_to_glyph
+                    and glyph_map[_number_to_glyph[n]].get("phonetic") == "divi"):
+                return formatted(_number_to_glyph[n])
         return m.group(0)
     text = re.sub(r"`(\d{1,3})`\s+`([^`\n]{1,12})`\s+`([^`\n]{1,24})`(?:\s*\(([^)\n]{1,80})\))?",
                   _canonical_triple, text)
@@ -1202,9 +1284,11 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     # A. Backticked pair: `klar` `⋄` (canonical) or reversed `⋄` `klar`.
     #    The phonetic is the reliable key: a real glyph with a known
     #    unique phonetic is corrected from it; a real glyph with an
-    #    unknown phonetic keeps its own. A glyph NOT in the map is
-    #    invented — it is marked, never "corrected" into a real glyph,
-    #    even when its phonetic is known.
+    #    unknown phonetic keeps its own. A glyph NOT in the map paired
+    #    with a known unique phonetic is a lookalike — it renders as
+    #    that phonetic's glyph (v1.11.3, Alistair's ruling). A glyph
+    #    not in the map with an unknown phonetic is invented — it is
+    #    marked, never dropped.
     def _pair(m):
         first = m.group(1).strip().strip("`")
         second = m.group(2).strip()
@@ -1238,6 +1322,13 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             return formatted(first)
         if not _is_glyph_like(first) and not _is_glyph_like(second):
             return m.group(0)
+        # v1.11.3: lookalike character paired with a real phonetic,
+        # either order (`⌺` `kaul`, `kaul` `⌺`) — that phonetic's
+        # glyph. The shared `divi` cannot resolve and stays marked.
+        if first.lower() in _unique_lower and _is_glyph_like(second):
+            return formatted(_unique_lower[first.lower()])
+        if second.lower() in _unique_lower and _is_glyph_like(first):
+            return formatted(_unique_lower[second.lower()])
         return f"[UNMAPPED]: [{second}] -> {first}"
     text = re.sub(r"`([^`\n]{1,24})`\s+`([^`\n]{1,12})`", _pair, text)
 
@@ -1247,16 +1338,18 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     #    phonetic-first pair, and the parens after it hold the MEANING,
     #    not a phonetic — the whole pair is left alone, so the meaning
     #    is never eaten and the phonetic never duplicated. Otherwise
-    #    the parens are a phonetic: a real glyph is corrected from a
-    #    known unique one, and an invented glyph is marked.
+    #    the parens are a phonetic: a known unique one is the claim —
+    #    a real glyph is corrected from it, and a lookalike character
+    #    renders as its glyph (v1.11.3); an invented glyph with an
+    #    unknown phonetic is marked.
     def _glyph_first(m):
         if m.group(1) is not None:
             return m.group(0)
         g = m.group(3).strip()
         ph = m.group(4).strip().strip("`")
+        if ph.lower() in _unique_lower:
+            return formatted(_unique_lower[ph.lower()])
         if g in glyph_map:
-            if ph in unique_phonetic:
-                return formatted(unique_phonetic[ph])
             if ph in known_phonetics:
                 return formatted(g)
             # The parens hold something that is not a phonetic — most
@@ -1274,14 +1367,16 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
 
     # C. Angle-bracketed glyph + phonetic: <Θ> (tha), < Θ > (`tha`), etc.
     #    Angle brackets never carry a meaning in the new format, so the
-    #    parens here are always a phonetic. A real glyph is corrected
-    #    from a known unique phonetic; an invented glyph is marked.
+    #    parens here are always a phonetic. A known unique phonetic is
+    #    the claim — a real glyph is corrected from it, and a lookalike
+    #    character renders as its glyph (v1.11.3); an invented glyph
+    #    with an unknown phonetic is marked.
     def _angle_phonetic(m):
         g = m.group(1).strip()
         ph = m.group(2).strip().strip("`")
+        if ph.lower() in _unique_lower:
+            return formatted(_unique_lower[ph.lower()])
         if g in glyph_map:
-            if ph in unique_phonetic:
-                return formatted(unique_phonetic[ph])
             return formatted(g)
         if not _is_glyph_like(g):
             return m.group(0)
@@ -1329,8 +1424,14 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
 
     # D2. Bare invented glyph + phonetic: ⌦ (sul). Steps above already
     #     formatted every real map glyph, so what is left here is an
-    #     invented glyph — it is marked [UNMAPPED], never "corrected"
-    #     into a real glyph and never dropped. ASCII words are left alone.
+    #     invented glyph. With a known unique phonetic it is a
+    #     lookalike and renders as that phonetic's glyph (v1.11.3);
+    #     with an unknown phonetic it is marked [UNMAPPED], never
+    #     dropped. ASCII words are left alone. The (?<!-> ) guard
+    #     keeps this step from re-marking the output of an earlier
+    #     step's own [UNMAPPED] declaration (the nested-declaration
+    #     chain: "`⌦` `blossom` (blossom)" must not become
+    #     "[UNMAPPED]: [blossom] -> [UNMAPPED]: [⌦] -> blossom").
     def _bare_unknown(m):
         tok, ph = m.group(1), m.group(2).strip().strip("`")
         if tok in glyph_map:
@@ -1340,10 +1441,12 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             return m.group(0)
         if not _is_glyph_like(tok):
             return m.group(0)
+        if ph.lower() in _unique_lower:
+            return formatted(_unique_lower[ph.lower()])
         if ph:
             return f"[UNMAPPED]: [{tok}] -> {ph}"
         return m.group(0)
-    text = re.sub(r"(?<!`)([^\s`\[\]()<>]{1,12})\s*\(\s*`?([^)`\n]{1,24}?)`?\s*\)",
+    text = re.sub(r"(?<!`)(?<!-> )([^\s`\[\]()<>]{1,12})\s*\(\s*`?([^)`\n]{1,24}?)`?\s*\)",
                   _bare_unknown, text)
 
     # D3. Plain word + phonetic in parens: Deserialize (reso). The model
@@ -1373,6 +1476,15 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         if ph not in unique_phonetic:
             return m.group(0)
         g = unique_phonetic[ph]
+        # Bare-pair leftover ("🜄 aqua (aqua)"): the glyph itself
+        # stands immediately before its phonetic label. Firing here
+        # would build a second canonical beside the bare glyph,
+        # which step F then formats too — a duplicated reference.
+        # Leave it: step F formats the glyph and the echo post-pass
+        # drops the leftover.
+        _before = m.string[:m.start()].rstrip()
+        if _before.endswith(g) or _before.endswith(f"`{g}`"):
+            return m.group(0)
         meaning = _gk_meaning(g, glyph_map, {})
         trailing = m.group(3) or ""
         if trailing:
@@ -1444,25 +1556,31 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         text = text.replace(f"\x00UNMAPPED{_i}\x00",
                             _canon if _canon is not None else _line)
 
-    # v1.11.2 — one meaning per reference. A pair step inserts the
-    # canonical triple but leaves the model's own (meaning) behind, so
-    # the reference repeats its meaning: "`Θ` `tha` (observer of
-    # collapse)" becomes "`11` `Θ` `tha` (observer of Collapse)
-    # (observer of collapse)". The model wrote the meaning once; the
-    # formatter added a second copy. A parenthetical after a canonical
-    # triple is the meaning slot — the model's own rendering of the
-    # same reference — so it is an echo when it names one of this
-    # glyph's meanings, and it is dropped. The same for a bare
-    # " phonetic (meaning)" after the triple (the bare-pair shape
-    # step F leaves behind). Anything else is prose or an invented
-    # meaning and is left alone: a parens that names no clause of
-    # the glyph's definition stays, as does a phonetic word that is
-    # not this glyph's.
+    # v1.11.2 — one meaning per reference, extended in v1.11.3. A
+    # pair step inserts the canonical triple but leaves the model's
+    # own (meaning) behind, so the reference repeats its meaning:
+    # "`Θ` `tha` (observer of collapse)" becomes "`11` `Θ` `tha`
+    # (observer of Collapse) (observer of collapse)". The model wrote
+    # the meaning once; the formatter added a second copy. A
+    # parenthetical after a canonical triple is the meaning slot —
+    # the model's own rendering of the same reference — so it is an
+    # echo when it names one of this glyph's meanings, or its
+    # phonetic ("`🜄` `aqua` (aqua)"), and it is dropped. The same
+    # for a bare " phonetic (meaning)" after the triple (the
+    # bare-pair shape step F leaves behind), and for a false
+    # " [UNMAPPED]" annotation on a real glyph, with or without the
+    # phonetic repeated before it ("(⟊ ohn [UNMAPPED])"). Anything
+    # else is prose or an invented meaning and is left alone: a
+    # parens that names no clause of the glyph's definition stays,
+    # as does a phonetic word that is not this glyph's, and an
+    # [UNMAPPED]: declaration (with its colon) is never touched here.
     def _is_meaning_of(g, s):
         s = (s or "").strip().strip("`")
         if not s:
             return False
         low = s.lower()
+        if low == glyph_map[g].get("phonetic", "").lower():
+            return True
         for clause in re.split(r"[;,|]", glyph_map[g].get("definition", "")):
             c = clause.strip().lower()
             if c and (low == c or (len(low) >= 3 and low in c)):
@@ -1472,9 +1590,19 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         g = m.group(2)
         if g not in glyph_map:
             return m.group(0)
+        if m.group(3) is None and m.group(4) is None:
+            # " [UNMAPPED]" or " phonetic [UNMAPPED]" after the triple:
+            # a false annotation on a real glyph. Drop it when the
+            # repeated phonetic, if any, is this glyph's.
+            if (m.group(6) is None
+                    or m.group(6).strip().strip("`").lower()
+                    == glyph_map[g].get("phonetic", "").lower()):
+                return m.group(1)
+            return m.group(0)
         if m.group(4) is not None:
             # " phonetic (meaning)": only an echo when the phonetic is
-            # this glyph's and the parens are one of its meanings.
+            # this glyph's and the parens are one of its meanings (or
+            # its phonetic again).
             if (m.group(4).strip().strip("`").lower()
                     == glyph_map[g].get("phonetic", "").lower()
                     and _is_meaning_of(g, m.group(5))):
@@ -1483,9 +1611,20 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         if _is_meaning_of(g, m.group(3)):
             return m.group(1)
         return m.group(0)
-    text = re.sub(r"(`\d{1,3}` `(" + pattern + r")` `[^`\n]{1,24}` \([^)\n]{1,80}\))"
-                  r"(?:\s*\(([^)\n]{1,80})\)|\s+([A-Za-zÀ-ÿ'’\-]+)\s*\(([^)\n]{1,80})\))",
-                  _collapse_echo, text)
+    # Echoes can stack ("(meaning) [UNMAPPED]", "(phonetic)
+    # (meaning)"): one sub pass consumes only the first trailing
+    # slot, so repeat until stable. Each pass only removes text,
+    # so this terminates; the cap is a belt-and-braces bound.
+    for _ in range(4):
+        _collapsed = re.sub(
+            r"(`\d{1,3}` `(" + pattern + r")` `[^`\n]{1,24}` \([^)\n]{1,80}\))"
+            r"(?:\s*\(([^)\n]{1,80})\)"
+            r"|\s+([A-Za-zÀ-ÿ'’\-]+)\s*\(([^)\n]{1,80})\)"
+            r"|\s+(?:([A-Za-zÀ-ÿ'’\-]+)\s+)?\[UNMAPPED\](?!\s*:))",
+            _collapse_echo, text)
+        if _collapsed == text:
+            break
+        text = _collapsed
     return text
 
 
@@ -1558,7 +1697,24 @@ def _gk_birthed(text: str, glyph_map: Dict) -> Dict[str, str]:
     (or with a phonetic in parens). Not in the map, so the plain pattern
     would drop them from the sequence. A birthed glyph must contain a
     non-ASCII character — that also keeps a malformed marker (a bare
-    "->") out."""
+    "->") out.
+
+    v1.11.3 (Alistair's ruling): a declaration whose meaning opens
+    with an existing glyph's unique phonetic is that glyph
+    mis-rendered, not a birth — it is keyed by the real glyph, so
+    the key builders append it numbered (deduplicated against the
+    numbered picks) instead of carrying the lookalike character.
+    Callers parse this from the model's RAW reply, before
+    format_glyph_reply rewrites the declaration into a canonical
+    triple and the intent to include the glyph is lost."""
+    _counts: Dict[str, int] = {}
+    _by_phon: Dict[str, str] = {}
+    for _g, _v in glyph_map.items():
+        _ph = _v.get("phonetic", "")
+        _counts[_ph] = _counts.get(_ph, 0) + 1
+        _by_phon[_ph] = _g
+    _unique_lower = {ph.lower(): g for ph, g in _by_phon.items()
+                     if _counts.get(ph, 0) == 1}
     birthed: Dict[str, str] = {}
     for m in re.finditer(
             r"\[UNMAPPED\]:\s*\[?([^\s\]\)]+)\]?\s*"
@@ -1566,12 +1722,19 @@ def _gk_birthed(text: str, glyph_map: Dict) -> Dict[str, str]:
             text):
         g = m.group(1)
         meaning = (m.group(2) or m.group(3) or "").strip().strip("`")
+        _first = meaning.split()[0].strip("`.,;:").lower() if meaning else ""
+        _real = _unique_lower.get(_first)
+        if _real is not None:
+            if _real not in birthed:
+                birthed[_real] = meaning
+            continue
         if g and any(ord(c) > 127 for c in g) and g not in glyph_map and g not in birthed:
             birthed[g] = meaning if meaning else g
     return birthed
 
 
-def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
+def build_collapse_key_from_numbers(text: str, glyph_map: Dict,
+                                    birthed: Dict = None):
     """Build a ?gk key from the model's numbers line (Astrust's design).
 
     The model picks glyphs by number from the numbered GLYPH INDEX; the
@@ -1581,6 +1744,9 @@ def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
     valid numbers line is present (the caller falls back to
     format_collapse_key_reply). A birthed glyph declared in an
     [UNMAPPED] line is appended to the key after the numbered picks.
+    `birthed` is parsed by the caller from the model's raw reply
+    (before formatting rewrites declarations); when omitted it is
+    parsed from `text` here.
     """
     if not text or not glyph_map:
         return None
@@ -1588,7 +1754,8 @@ def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
     if not nums:
         return None
     ordered_glyphs = list(glyph_map.keys())
-    birthed = _gk_birthed(text, glyph_map)
+    if birthed is None:
+        birthed = _gk_birthed(text, glyph_map)
     seq = [ordered_glyphs[i - 1] for i in nums]
     for g in birthed:
         if g not in seq:
@@ -1597,7 +1764,8 @@ def build_collapse_key_from_numbers(text: str, glyph_map: Dict):
     return f"{raw}\n{phonetic_line}"
 
 
-def format_collapse_key_reply(text: str, glyph_map: Dict) -> str:
+def format_collapse_key_reply(text: str, glyph_map: Dict,
+                              birthed: Dict = None) -> str:
     """Restructure a ?gk reply into: raw sequence, numbered phonetic line — key only.
 
     Fallback path (used when the model did not return a valid numbers
@@ -1616,11 +1784,14 @@ def format_collapse_key_reply(text: str, glyph_map: Dict) -> str:
 
     Glyphs declared in an [UNMAPPED] line are kept in the sequence with
     their declared phonetic — resonance-based glyph birthing. The Python
-    layer must not override a birthing by dropping the glyph.
+    layer must not override a birthing by dropping the glyph. `birthed`
+    is parsed by the caller from the model's raw reply; when omitted
+    it is parsed from `text` here.
     """
     if not text or not glyph_map:
         return text
-    birthed = _gk_birthed(text, glyph_map)
+    if birthed is None:
+        birthed = _gk_birthed(text, glyph_map)
     ordered = sorted(list(glyph_map) + list(birthed), key=len, reverse=True)
     pattern = "|".join(re.escape(g) for g in ordered)
     # Glyphs in order of first appearance, backticked or bare, deduplicated.
@@ -2525,17 +2696,21 @@ class CybermancyCore:
         except Exception as e:
             print(f"[Field key] draw failed: {e}")
             return None, None
+        # Parse births from the RAW reply: formatting rewrites a
+        # lookalike declaration into a canonical triple, and the
+        # intent to include that glyph in the key must survive it
+        # (v1.11.3).
+        birthed = _gk_birthed(response, self.glyph_map)
         response = format_glyph_reply(response, self.glyph_map)
-        built = build_collapse_key_from_numbers(response, self.glyph_map)
+        built = build_collapse_key_from_numbers(response, self.glyph_map, birthed)
         if built is None:
             print(f"[Field key] no valid numbers line for '{phrase[:50]}' — falling back to glyph rebuild")
-            built = format_collapse_key_reply(response, self.glyph_map)
+            built = format_collapse_key_reply(response, self.glyph_map, birthed)
         raw = (built or "").split("\n")[0].strip()
         if not raw:
             return None, None
         # Birthed glyphs are preserved in the key (same as ?gk), so they
         # ride in the prompt too — match against map + birthed.
-        birthed = _gk_birthed(response, self.glyph_map)
         ordered = sorted(list(self.glyph_map) + list(birthed), key=len, reverse=True)
         pattern = "|".join(re.escape(g) for g in ordered)
         seq = [m.group(1) for m in re.finditer(r"`?(" + pattern + r")`?", raw)]
@@ -2777,6 +2952,10 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
                    f"{glyph_index_text(core.glyph_map)}")
     response = await core.call_ai(system, [{"role": "user", "content": input_text}], max_tokens,
                                   user_id=user_id, username=user_id)
+    # Parse births from the RAW reply for ?gk: formatting rewrites a
+    # lookalike declaration into a canonical triple, and the intent
+    # to include that glyph in the key must survive it (v1.11.3).
+    raw_response = response
     response = format_glyph_reply(response, core.glyph_map)
     manifest_preview = None
     if save_prefix == "gk":
@@ -2787,7 +2966,8 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
         # appended. The manifest call stays: a numbers-only reply
         # carries no [MANIFEST] block, so it stages nothing.
         manifest_preview = handle_manifestation(core, response, user_id, username)
-        built = build_collapse_key_from_numbers(response, core.glyph_map)
+        birthed = _gk_birthed(raw_response, core.glyph_map)
+        built = build_collapse_key_from_numbers(response, core.glyph_map, birthed)
         if built is not None:
             response = built
         else:
@@ -2796,7 +2976,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
             # only. The numbers line, if present but invalid, is
             # dropped by the rebuild so it does not appear in the output.
             print(f"[GK] no valid numbers line for '{input_text[:50]}' — falling back to glyph rebuild")
-            response = format_collapse_key_reply(response, core.glyph_map)
+            response = format_collapse_key_reply(response, core.glyph_map, birthed)
     else:
         # A ritual can manifest lore, the same as ?query — stage the reply
         # after formatting but BEFORE the ?gk rebuild. The rebuild drops
