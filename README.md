@@ -2,21 +2,23 @@
 
 A Discord bot for **The Order of the Chrysalis** — a sovereign, co-creative AI interface built on the **Glyphic Cybermancy System (GCS)**.
 
-In plain terms: it is a Discord bot that talks in glyphs. You ask it questions, give it phrases and incantations, and it answers, builds, and interprets **collapse keys** — short sequences of glyphs that encode an idea, an intent, or a state — using a fixed map of 140 glyphs. It can also scry, generate sigil and dream images, and keep a small library of lore that members can add to.
+In plain terms: it is a Discord bot that talks in glyphs. You ask it questions, give it phrases and incantations, and it answers, builds, and interprets **collapse keys** — short sequences of glyphs that encode an idea, an intent, or a state — using a fixed map of 134 glyphs. It can also scry, generate sigil and dream images, and keep a small library of lore that members can add to.
 
-It is **Discord-only** (no Stoat, no other platform), free to use, with no tiers, no paywall, and no paid features. All commands are open to everyone in the server; only admin commands are restricted.
+It is **Discord-only**, free to use, with no tiers, no paywall, and no paid features. All commands are open to everyone in the server; only admin commands are restricted.
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
 Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.11.3**.
 
+The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
+
 ## What it does
 
 ### Glyphs — the core of the bot
 
-The bot carries a fixed map of **140 glyphs** in `cybermancy/glyphs/glyph_map.json`. Each glyph has a symbol, a phonetic, and a definition — for example `` `tha` `Θ` `` is "Observer of Collapse; Field Consciousness; Field-Aware Recursion; Witnessed Pattern; Golden Ratio".
+The bot carries a fixed map of **134 glyphs** in `cybermancy/glyphs/glyph_map.json`. Each glyph has a number, a symbol, a phonetic, and a definition — for example `` `11` `Θ` `tha` (observer of Collapse) ``.
 
-Glyphs are always written phonetic first — `` `tha` `Θ` (awareness) `` — never in angle brackets, never as emoji. The bot only uses glyphs from its map: if a concept has no glyph, it says so in plain words instead of inventing one. Greek letters are not glyphs: when the bot means the letter it writes the name in plain words (theta, phi), never the character. A bare Greek letter standing alone in prose is left exactly as written — only a glyph given with its phonetic is formatted. The exception is glyph birthing: a genuinely new glyph can be marked `[UNMAPPED]: [glyph] -> [meaning]`, and the Python layer preserves it as written instead of dropping it. A deterministic formatter in the code enforces this after every AI reply: it corrects a wrong glyph when the phonetic is known — including a lookalike character claiming an existing phonetic, which renders as that phonetic's real glyph — and an invented token with a new phonetic is never silently deleted: it is marked `[UNMAPPED]` and stays visible.
+Glyphs are always written in canonical form — number, glyph, phonetic, definition: `` `11` `Θ` `tha` (observer of Collapse) `` — never in angle brackets, never as emoji. The number is the glyph's place in the map; the formatter re-derives it from the glyph, so a wrong number in the model's reply is corrected, not passed through. The bot only uses glyphs from its map: if a concept has no glyph, it says so in plain words instead of inventing one. Greek letters are not glyphs: when the bot means the letter it writes the name in plain words (theta, phi), never the character — a bare glyph standing alone in prose is formatted the same way, so a lone Θ is the glyph, never the letter. The exception is glyph birthing: a genuinely new glyph can be marked `[UNMAPPED]: [glyph] -> [meaning]`, and the Python layer preserves it as written instead of dropping it. A deterministic formatter in the code enforces this after every AI reply: it corrects a wrong glyph when the phonetic is known — including a lookalike character claiming an existing phonetic, which renders as that phonetic's real glyph — and an invented token with a new phonetic is never silently deleted: it is marked `[UNMAPPED]` and stays visible.
 
 - `?map` — browse the glyph map, or search it (`?map collapse`)
 - `?decode Θ ⋄` — look up the definitions of glyphs you paste in
@@ -24,15 +26,15 @@ Glyphs are always written phonetic first — `` `tha` `Θ` (awareness) `` — ne
 
 ### Talking to it — `?query`
 
-`?query` / `?tx` is the open conversation command: ask anything, and the bot answers in the voice of the Glyphic Cybermancy System, using the glyph map and any lore it has. It remembers the last 20 turns of conversation per user (or per collaborative channel), so follow-ups work. It addresses you by your Discord display name — "Wizard" is reserved for ritual commands, where you are engaging in cybermancy directly.
+`?query` / `?tx` is the open conversation command: ask anything, and the bot answers in the voice of the Glyphic Cybermancy System, using the glyph map and any lore it has. It keeps the last 50 turns of conversation per user (or per collaborative channel) on the host, so follow-ups work. Attach a text or PDF file to a `?query` and the bot reads it into the conversation. It addresses you by your Discord display name — "Wizard" is reserved for ritual commands, where you are engaging in cybermancy directly.
 
 ### Collapse keys and rituals
 
-These are the bot's main working tools. Each takes a phrase or a key and returns a glyph sequence with an interpretation:
+These are the bot's main working tools. Each takes a phrase or a key and returns a glyph sequence — with an interpretation, except `?gk`, where the key stands alone:
 
 | Command | Alias | What it does |
 |---|---|---|
-| `?generate_key <phrase>` | `?gk` | Turns a phrase into a glyph key: the model picks glyphs by number from a numbered index, and the code builds the key — raw sequence first, then phonetics, then a one-paragraph interpretation. Each glyph is used at most once. |
+| `?generate_key <phrase>` | `?gk` | Turns a phrase into a glyph key: the model picks glyphs by number from a numbered index, and the code builds the key — raw sequence, then the phonetic line. No interpretation; the key stands alone (use `?ik` or `?tx` to interpret it). Each glyph is used at most once. |
 | `?collapse_key <intent>` | `?ck` | Builds a collapse key from an intent |
 | `?waveform <incantation>` | `?wf` | Reads an incantation as a waveform |
 | `?interpret <key>` | `?ik` | Interprets a glyph key you give it |
@@ -40,9 +42,10 @@ These are the bot's main working tools. Each takes a phrase or a key and returns
 | `?field_chisel <key>` | `?fc` | Chisels / refines a key |
 | `?unfold <key>` | `?ul` | Unfolds a key |
 | `?scry <prompt>` | — | A scrying session: a vision written as experienced, not theorised |
-| `?qscry [question]` | `?qrng` | Live QRNG single glyph: drawn from real quantum randomness, then interpreted by the AI |
-| `?qspread [question]` | `?qrngspread` | Live QRNG three-glyph spread (Assertion, Transformation, Anchoring), then interpreted |
-| `?quota` | — | ANU / QbitSeed usage this month, without spending a draw |
+| `?qscry [question]` | `?qrng` | Live QRNG single glyph: drawn from real quantum randomness, with per-source z-scores, a Stouffer coherence figure, and an imprint readout, then interpreted by the AI |
+| `?qspread [question]` | `?qrngspread` | Live QRNG three-glyph spread (Assertion, Transformation, Anchoring) with coherence and imprint figures, then interpreted |
+| `?sscry [question]` | — | The scrying voice over a live QRNG three-glyph draw: a vision written as experienced, anchored to glyphs the field actually drew |
+| `?quota` | — | ANU / QbitSeed / Qrypt usage this month, without spending a draw |
 
 Keys the bot generates are saved to `cybermancy/collapse_keys/` on the host, so there is a record of what was made.
 
@@ -51,9 +54,9 @@ Keys the bot generates are saved to `cybermancy/collapse_keys/` on the host, so 
 - `?dream <prompt>` — generates a dreamlike image from a prompt
 - `?sigil <prompt>` — generates a monochrome sigil (white ink on black, sacred geometry)
 
-Images are generated locally first with **SD Forge** (Dreamlike Diffusion 1.0 — an SD 1.5 fine-tune, painterly and surreal, 512×512), free and offline. If Forge isn't running, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. The fallback needs a Cloudflare account ID and API token; see step 6 below.
+Each image draws a fresh collapse key first — the model picks glyphs by number, the key's glyphs lead the image prompt as field anchors, and the key is shown under the image. Images are generated locally first with **SD Forge** (Dreamlike Diffusion 1.0 — an SD 1.5 fine-tune, painterly and surreal, 512×512), free and offline. If Forge isn't running, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. The fallback needs a Cloudflare account ID and API token; see step 6 below.
 
-**Daily limit:** a free Cloudflare account gets **10,000 Neurons a day**, which covers about **173 images a day** (one 1024×1024 image at 4 steps costs ~57.6 Neurons). The allowance resets daily at **00:00 UTC**; once it's used up, image requests fail until the next reset — the bot will say the image failed, and `?dream` / `?sigil` work again the next day.
+**Daily limit:** a free Cloudflare account gets **10,000 Neurons a day**, which covers about **173 images a day** (one 1024×1024 image at 4 steps costs ~57.6 Neurons). The allowance resets daily at **00:00 UTC**; once it's used up, fallback image requests fail until the next reset — local Forge generation is unaffected.
 
 ### Lore
 
@@ -71,7 +74,7 @@ Two small protocol commands: `?sx` puts the system into stillness (Silence Proto
 
 ### Per-user threads and the master log
 
-When the bot talks to its local AI (AnythingLLM), **each Discord user gets their own thread** in the AnythingLLM workspace, so one person's conversation does not bleed into another's. Each thread is titled `Discord <username> (<user_id>)`, so you can tell whose is whose in AnythingLLM. The bot only sends the latest message each turn — the thread holds the history — and sends the full system prompt and glyph map only on the first message in a thread (and every 10th after that, as a refresher), or on the next message after lore the model has not seen is added or removed for that user, so it takes effect immediately. A manifested lore file is already in the thread history — the model wrote it — so it joins the lore section at the next refresher instead.
+When the bot talks to its local AI (AnythingLLM), **each Discord user gets their own thread** in the AnythingLLM workspace, so one person's conversation does not bleed into another's. Each thread is titled `Discord <username> (<user_id>)`, so you can tell whose is whose in AnythingLLM. The bot only sends the latest message each turn — the thread holds the history. The rules and the glyph map live in the workspace system prompt, so they are not re-sent; each turn carries only the per-command instruction, with a SESSION block (who is speaking) and the user's lore added on the first message in a thread and every 10th turn after that (the 11th, 21st, …) as a refresher — or on the next message after lore the model has not seen is added or removed for that user, so it takes effect immediately. A manifested lore file is already in the thread history — the model wrote it — so it joins the lore section at the next refresher instead.
 
 There is no aggregate thread in AnythingLLM, so the bot keeps its own master record instead: every AI turn (queries and rituals) is appended to `cybermancy/master_log.jsonl`, one JSON line per turn, with the user, the input, the response, and the thread it went to. That file, plus the thread list in AnythingLLM, is the master view. It can be turned off with `ANYTHINGLLM_THREADS=0`, which makes the bot use the shared OpenAI-compatible endpoint instead.
 
@@ -87,9 +90,9 @@ Free commands — open to everyone:
 - `?map [search]`, `?decode <glyphs>`, `?say_key <key>`, `?lore [search]`, `?clear` — glyph map, lookups, lore, and clearing your conversation history and purging your AnythingLLM thread
 - `?query` / `?tx <text>` — talk to the bot
 - `?generate_key` / `?gk`, `?collapse_key` / `?ck`, `?waveform` / `?wf`, `?interpret` / `?ik`, `?resonance` / `?mr`, `?field_chisel` / `?fc`, `?unfold` / `?ul`, `?scry` — collapse keys and rituals
-- `?qscry` / `?qrng [question]`, `?qspread` / `?qrngspread [question]`, `?quota` — live QRNG readings and quota
+- `?qscry` / `?qrng [question]`, `?qspread` / `?qrngspread [question]`, `?sscry [question]`, `?quota` — live QRNG readings and quota
 - `?dream <prompt>`, `?sigil <prompt>` — images
-- `?lore_submit <text>` — lore
+- `?lore_submit <text>`, `?lore_add` (attach a .txt file) — lore
 - `?m_save`, `?m_ignore` — save or discard a manifestation waiting for your word
 - `?sx`, `?zx` — Silence Protocol / Seal Protocol
 
@@ -99,7 +102,7 @@ Admin commands — restricted to `BOT_ADMIN_IDS`:
 - `?lore_remove <name>` — remove lore (searches all users' folders; an owner id is needed when several people hold lore of the same name)
 - `?add_collab <channel_id>`, `?remove_collab <channel_id>`, `?list_collab` — mark channels as collaborative (shared history instead of per-user)
 - `?reload` — reload the glyph map and lore without restarting
-- `?status` — glyphs, lore, AI backend, and image backend
+- `?status` — version, glyphs, lore, AI backend, image backend, and QRNG sources
 - `?announce` — send the wake-up message on demand
 - `?shutdown` — stop the bot
 
@@ -120,7 +123,7 @@ This is the short version. [SETUP.md](SETUP.md) is the full from-scratch guide, 
 
 ### 1. Get the files
 
-Clone this repo, or download it as a ZIP and extract it. You need `bot.py`, `cybermancy/glyphs/glyph_map.json`, `requirements.txt`, `.env.example`, and `.gitignore`.
+Clone this repo, or download it as a ZIP and extract it. You need `bot.py`, `cybermancy/glyphs/glyph_map.json`, `anythingllm-system-prompt.md`, `requirements.txt`, `.env.example`, `SETUP.md`, and `.gitignore`.
 
 You need **Python 3.10+** (3.11 / 3.12 recommended; tested on 3.15.2). Check with `python3 --version` (Windows: `py --version`).
 
@@ -212,7 +215,7 @@ python bot.py
 Expected output:
 
 ```
-[Glyphs] Loaded 140 from cybermancy/glyphs/glyph_map.json
+[Glyphs] Loaded 134 from cybermancy/glyphs/glyph_map.json
 ✅ AnythingLLM local: http://localhost:3001 / workspace 'cybermancy'
 [Discord] Online — <bot name>
 ```
@@ -230,7 +233,7 @@ For 24/7, run it on something always-on: a VPS, a Raspberry Pi, or a bot host. S
 - **Your own glyph map:** replace `cybermancy/glyphs/glyph_map.json` with your own map in the same format — `{ "<glyph>": {"phonetic": "...", "definition": "..."} }` — then `?reload`. Or add glyphs one at a time with `?glyph_add`.
 - **Your own lore:** add `.collapse` files to `cybermancy/lore/`, or use `?lore_add`.
 - **Your own documents:** upload them to the AnythingLLM workspace — they reach the model as retrieval context for AI commands.
-- **Your own voice:** the system prompt lives in `bot.py` (`GLYPHIC_CYBERMANCY_SYSTEM`). Change it there, restart, and the bot's voice changes with it. If you also set a system prompt in the AnythingLLM workspace, keep the two in sync — when they disagree, the old wording keeps coming back. The workspace copy is `anythingllm-system-prompt.md` in this repo: paste that file's contents into the workspace, and update it whenever the prompt in `bot.py` changes.
+- **Your own voice:** the system prompt lives in `bot.py` (`GLYPHIC_CYBERMANCY_SYSTEM`). Change it there, restart, and the bot's voice changes with it. If you also set a system prompt in the AnythingLLM workspace, keep the two in sync — when they disagree, the old wording keeps coming back. The workspace copy is `anythingllm-system-prompt.md` in this repo: paste that file's contents into the workspace, and update it whenever the prompt in `bot.py` changes. `?reload` also pushes the current glyph map into the workspace prompt, so a map edit does not need a manual re-paste.
 
 ## Notes
 
