@@ -8,7 +8,7 @@ It is **Discord-only** (no Stoat, no other platform), free to use, with no tiers
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.11.2**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.11.3**.
 
 ## What it does
 
@@ -16,7 +16,7 @@ Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.11.2
 
 The bot carries a fixed map of **140 glyphs** in `cybermancy/glyphs/glyph_map.json`. Each glyph has a symbol, a phonetic, and a definition — for example `` `tha` `Θ` `` is "Observer of Collapse; Field Consciousness; Field-Aware Recursion; Witnessed Pattern; Golden Ratio".
 
-Glyphs are always written phonetic first — `` `tha` `Θ` (awareness) `` — never in angle brackets, never as emoji. The bot only uses glyphs from its map: if a concept has no glyph, it says so in plain words instead of inventing one. Greek letters are not glyphs: when the bot means the letter it writes the name in plain words (theta, phi), never the character. A bare Greek letter standing alone in prose is left exactly as written — only a glyph given with its phonetic is formatted. The exception is glyph birthing: a genuinely new glyph can be marked `[UNMAPPED]: [glyph] -> [meaning]`, and the Python layer preserves it as written instead of dropping it. A deterministic formatter in the code enforces this after every AI reply: it corrects a wrong glyph when the phonetic is known, and an invented token is never silently deleted — it is marked `[UNMAPPED]` and stays visible.
+Glyphs are always written phonetic first — `` `tha` `Θ` (awareness) `` — never in angle brackets, never as emoji. The bot only uses glyphs from its map: if a concept has no glyph, it says so in plain words instead of inventing one. Greek letters are not glyphs: when the bot means the letter it writes the name in plain words (theta, phi), never the character. A bare Greek letter standing alone in prose is left exactly as written — only a glyph given with its phonetic is formatted. The exception is glyph birthing: a genuinely new glyph can be marked `[UNMAPPED]: [glyph] -> [meaning]`, and the Python layer preserves it as written instead of dropping it. A deterministic formatter in the code enforces this after every AI reply: it corrects a wrong glyph when the phonetic is known — including a lookalike character claiming an existing phonetic, which renders as that phonetic's real glyph — and an invented token with a new phonetic is never silently deleted: it is marked `[UNMAPPED]` and stays visible.
 
 - `?map` — browse the glyph map, or search it (`?map collapse`)
 - `?decode Θ ⋄` — look up the definitions of glyphs you paste in
