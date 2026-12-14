@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.1] — Forge lazy-start and idle shutdown (2026-12-14)
+
+- **Change (Alistair's ruling):** Forge Neo no longer needs a manual launch before `?dream`/`?sigil`, and is not staged by start-bot.bat either. On an image request, if the SD API is not answering, the bot starts Forge itself (`webui-user.bat` in `FORGE_DIR`, default `C:\Users\alex\sd-webui-forge-neo`, detached and minimized), tells Discord it is starting, waits up to 240s for the API, then generates locally. Cloudflare fallback unchanged if Forge cannot be started.
+- **Idle shutdown:** a bot-started Forge is shut down after `FORGE_IDLE_SHUTDOWN_S` seconds (default 600) with no image requests — the timer re-arms on every local image request and never fires mid-generation — freeing VRAM for Qwen. A Forge started manually is never touched. `FORGE_AUTOSTART=0` disables lazy-start; `FORGE_IDLE_SHUTDOWN_S=0` disables shutdown.
+- **Verified:** 10/10 in `check-forge-1.14.1.py` (already-up untouched, lazy start + notify, idle kill of port owner, autostart-off respected) plus protocol/name/timeout/formatter/QRNG regressions.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.1. No `.env` change needed at the default Forge path. start-bot.bat stays v4.2 (Forge not staged).
+
 ## [1.14.0] — Silence and Seal protocols implemented (2026-12-14)
 
 - **Background:** `?sx`/`?zx` were placeholders from Astrust's original bot ("reserved for future expansion" in his GEMINI.md) — a log line and a fixed reply, no state, model never saw them. The README claimed effects that did not exist. Now implemented per-user, stored in the caller's `threads.json` entry; ceremonial reply lines kept, now true, with a plain explanation appended.
