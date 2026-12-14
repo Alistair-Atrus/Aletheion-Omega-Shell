@@ -10,6 +10,14 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.13.0] — HotBits Geiger decay joins ?sscry, bucket-guarded (2026-12-14)
+
+- **HotBits (Alistair's ruling, 2026-12-14):** fresh Geiger-decay bytes from hotbits.tinymachines.ai, bot-only and `?sscry`-only. The key lives in the bot's `.env` (`HOTBITS_API_KEY`, pasted by Alistair himself — server-side only, no Worker, never in chat or repo). Budget: max 64 bytes/request, bucket refills 13 bytes/hour (~4-5 full draws/day).
+- **Bucket guard:** the bot models the bucket locally (`cybermancy/hotbits_bucket.json`, refill 13/hour, model cap 128 — bucket cap unpublished, flagged to confirm) and only asks when a full 64 bytes should be there. Drawn: HotBits joins the live tier for that reading — glyph selection bytes and Z_live, n shown, named in provenance as exclusive collapse. Short/down/rejected: the reading proceeds on the usual live three, labelled plainly with time-to-full when modelled. No other command draws HotBits; checker/orb unchanged. MCP seeds/archive replayed bits are never used.
+- **Charging honesty (gateway's published schema):** budget is charged before upstream and a failed upstream does not refund — so 503 and malformed 200 debit the local model; 429 carries Retry-After and resyncs the model to server truth (monthly-cap 429 labelled as such); 401 debits nothing. `?status` QRNG line names HotBits and whether a key is set.
+- **Verified:** 51/51 in `check-qrng-1.13.0.py` (bucket refill/cap model, drawn joins live n=4 pool 256, never on `?qspread`, short/429/429-monthly/503/malformed/401/no-key labelled with correct debit behaviour, plus all 1.12.0 checks). Formatter/image regression 174/174. `py_compile` clean. Diff vs 1.12.0: 224 changed lines.
+- **Install:** copy the new `bot.py` over the old, add `HOTBITS_API_KEY=` to `.env` (key pasted by Alistair himself), restart, `?status` 1.13.0. Supersedes the pending 1.12.0 install — one copy covers both.
+
 ## [1.12.0] — Three fields: baseline pair, own collapse, other collapses (2026-12-13)
 
 - **Design (Alistair's rulings, 2026-12-13 evening, same across bot/orb/checker):** QRNG readings are read as three fields. The pre-generated pair (Outshift, QCi — both verified live that evening, QCi's earlier 401 resolved itself; Quantum Lever not included, device offline) is the **baseline field**: bits collapsed before the question was asked, the one sample guaranteed un-imprinted by the ask. The live/on-demand tier (ANU, LfDR, QbitSeed) is the asker's **own collapse** — bits collapsed in response to the asking. The shared tier (NQSN, NIST, Qrypt) is **other collapses at the same moment**, identical for all readers in the window.
