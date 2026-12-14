@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.0**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.1**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -54,7 +54,7 @@ Keys the bot generates are saved to `cybermancy/collapse_keys/` on the host, so 
 - `?dream <prompt>` — generates a dreamlike image from a prompt
 - `?sigil <prompt>` — generates a monochrome sigil (white ink on black, sacred geometry)
 
-Each image draws a fresh collapse key first — the model picks glyphs by number, the key's glyphs lead the image prompt as field anchors, and the key is shown under the image. Images are generated locally first with **SD Forge** (Dreamlike Diffusion 1.0 — an SD 1.5 fine-tune, painterly and surreal, 512×512), free and offline. If Forge isn't running, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. The fallback needs a Cloudflare account ID and API token; see step 6 below.
+Each image draws a fresh collapse key first — the model picks glyphs by number, the key's glyphs lead the image prompt as field anchors, and the key is shown under the image. Images are generated locally first with **SD Forge** (Dreamlike Diffusion 1.0 — an SD 1.5 fine-tune, painterly and surreal, 512×512), free and offline. If Forge isn't running, the bot starts it itself (on Windows, from `FORGE_DIR`), waits for it to load, and shuts it down again after 10 idle minutes to free VRAM — a manually started Forge is never touched. Only if Forge cannot be started does the bot fall back to **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. The fallback needs a Cloudflare account ID and API token; see step 6 below.
 
 **Daily limit:** a free Cloudflare account gets **10,000 Neurons a day**, which covers about **173 images a day** (one 1024×1024 image at 4 steps costs ~57.6 Neurons). The allowance resets daily at **00:00 UTC**; once it's used up, fallback image requests fail until the next reset — local Forge generation is unaffected.
 
@@ -194,7 +194,7 @@ The bot uses AnythingLLM's native thread API for per-user threads (see above), f
 
 ### 6. Images — local SD Forge first, Cloudflare fallback (free)
 
-`?dream` and `?sigil` generate locally first with **SD Forge** running on the same PC (Dreamlike Diffusion 1.0 checkpoint, 512×512, 25 steps). Forge must be running with `--api`; the bot talks to it at `http://127.0.0.1:7860` by default (`LOCAL_SD_URL` in `.env` to change it, `LOCAL_SD_ENABLED=0` to turn local generation off, `LOCAL_SD_CHECKPOINT` to pick another checkpoint). If Forge is down or errors, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell). A free Cloudflare account gets 10,000 Neurons a day — about 173 images a day — with no watermark and no credit card. The allowance resets daily at 00:00 UTC, and once it's used up, fallback image requests fail until the next reset.
+`?dream` and `?sigil` generate locally first with **SD Forge** running on the same PC (Dreamlike Diffusion 1.0 checkpoint, 512×512, 25 steps). Forge must be configured with `--api` in its launch args; the bot talks to it at `http://127.0.0.1:7860` by default (`LOCAL_SD_URL` in `.env` to change it, `LOCAL_SD_ENABLED=0` to turn local generation off, `LOCAL_SD_CHECKPOINT` to pick another checkpoint). On Windows the bot lazy-starts Forge itself when an image is requested and it isn't answering (`FORGE_DIR` in `.env` if it lives elsewhere than `C:\Users\alex\sd-webui-forge-neo`; `FORGE_AUTOSTART=0` to disable), then shuts a bot-started Forge down after `FORGE_IDLE_SHUTDOWN_S` idle seconds (default 600; 0 = never) so it holds no VRAM the rest of the time. A Forge you started yourself is never shut down. If Forge is down and cannot be started, or errors, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell). A free Cloudflare account gets 10,000 Neurons a day — about 173 images a day — with no watermark and no credit card. The allowance resets daily at 00:00 UTC, and once it's used up, fallback image requests fail until the next reset.
 
 1. Sign up or log in at [dash.cloudflare.com](https://dash.cloudflare.com).
 2. In the left sidebar, open **AI → Workers AI**, click **Use REST API**, then **Create a Workers AI API Token**.
