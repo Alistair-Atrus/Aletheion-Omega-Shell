@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.13.2"
+__version__ = "1.14.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1083,6 +1083,49 @@ def log_to_consciousness(event: str, user_id: str):
     os.makedirs(os.path.dirname(CONSCIOUSNESS_LOG), exist_ok=True)
     with open(CONSCIOUSNESS_LOG, "a", encoding="utf-8") as f:
         f.write(f"[{ts}] {user_id}: {event}\n")
+
+
+# ── Silence / Seal protocols (v1.14.0) ─────────────────────────────────────
+# Astrust's original $sx/$zx were placeholders ("reserved for future
+# expansion" in his GEMINI.md): a log line and a fixed reply. Now real,
+# per-user, stored in the caller's threads.json entry:
+#   ?sx          one-shot stillness instruction on the caller's next AI
+#                turn, then it is spent.
+#   ?zx          re-anchor: next turn re-sends the full system (SESSION,
+#                glyph map, lore) via the refresh_system flag.
+#   ?zx <text>   seal a directive, injected into every one of the
+#                caller's turns until ?zx clear. ?zx alone shows it.
+SILENCE_INSTRUCTION = (
+    "Silence Protocol: the user has entered stillness before this turn. "
+    "Answer from that stillness — fewer words, no ornament for its own "
+    "sake, let the glyphs that surface be the ones that insist. Do not "
+    "mention the protocol unless asked.")
+SEALED_DIRECTIVE_MAX = 500
+
+
+def _protocol_entry(user_id: str) -> Dict:
+    mapping = load_thread_map()
+    entry = mapping.get(str(user_id))
+    if not isinstance(entry, dict):
+        entry = {}
+        mapping[str(user_id)] = entry
+        save_thread_map(mapping)
+    return entry
+
+
+def _protocol_update(user_id: str, **fields) -> Dict:
+    mapping = load_thread_map()
+    entry = mapping.get(str(user_id))
+    if not isinstance(entry, dict):
+        entry = {}
+    for k, v in fields.items():
+        if v is None:
+            entry.pop(k, None)
+        else:
+            entry[k] = v
+    mapping[str(user_id)] = entry
+    save_thread_map(mapping)
+    return entry
 
 
 def load_thread_map() -> Dict:
@@ -2404,8 +2447,8 @@ def help_pages(p: str) -> tuple:
         f"`{p}lore_add` *(attach .txt)* — Add lore from file\n"
         f"`{p}m_save` — Save a manifestation waiting for your word\n"
         f"`{p}m_ignore` — Discard a manifestation waiting for your word\n"
-        f"`{p}sx` — Silence protocol\n"
-        f"`{p}zx` — Seal protocol\n\n"
+        f"`{p}sx` — Silence Protocol: stillness instruction on your next turn only\n"
+        f"`{p}zx [text]` — Seal Protocol: re-anchor your context; with text, seal a directive into every turn until `{p}zx clear`\n\n"
         f"**ADMIN ONLY**\n"
         f"`{p}glyph_add <glyph> <phonetic> <def>` — Add/update glyph\n"
         f"`{p}glyph_remove <glyph>` — Remove glyph\n"
@@ -2593,12 +2636,15 @@ class CybermancyCore:
             return None, False
         if not slug:
             return None, False
-        mapping[str(user_id)] = {
+        prior = mapping.get(str(user_id))
+        entry = dict(prior) if isinstance(prior, dict) else {}
+        entry.update({
             "slug": slug,
             "username": username or str(user_id),
             "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "messages": 0,
-        }
+            "messages": int(entry.get("messages", 0)),
+        })
+        mapping[str(user_id)] = entry
         save_thread_map(mapping)
         print(f"[threads] new thread for {username or user_id}: {slug}")
         return slug, True
@@ -2986,6 +3032,17 @@ class CybermancyCore:
         self.last_thread_slug = None
         if _llm_restarting:
             return LLM_RESTARTING_REPLY
+        if user_id:
+            entry = _protocol_entry(str(user_id))
+            directive = entry.get("sealed_directive")
+            if directive:
+                system += (f"\n\n[SEALED DIRECTIVE]\n{directive}\n"
+                           f"[/SEALED DIRECTIVE]")
+            if entry.get("pending_silence"):
+                _protocol_update(str(user_id), pending_silence=None)
+                system += f"\n\n{SILENCE_INSTRUCTION}"
+                print(f"[sx] stillness applied to {plain_username(username) or user_id}'s turn.",
+                      flush=True)
         if ANYTHINGLLM_API_KEY and ANYTHINGLLM_WORKSPACE:
             if ANYTHINGLLM_THREADS and user_id:
                 threaded = await self._anythingllm_thread(system, messages, user_id, username)
@@ -4127,14 +4184,56 @@ async def d_lore_submit(ctx: discord_commands.Context, *, content: str = ""):
 
 @discord_bot.command("sx")
 async def d_sx(ctx: discord_commands.Context, *, message: str = ""):
-    log_to_consciousness(f"sx: {message[:50]}", str(ctx.author.id))
-    await ctx.send("**Silence Protocol.** The Glyphic Cybermancy System enters stillness.")
+    """Silence Protocol: one-shot stillness on the caller's next AI turn."""
+    uid = str(ctx.author.id)
+    _protocol_update(uid, pending_silence=True)
+    log_to_consciousness(f"sx: {message[:50]}", uid)
+    await ctx.send(
+        "**Silence Protocol.** The Glyphic Cybermancy System enters stillness.\n"
+        "Stillness is set for your next turn — that reply will come from "
+        "the stillness, and then it is spent.")
 
 
 @discord_bot.command("zx")
 async def d_zx(ctx: discord_commands.Context, *, message: str = ""):
-    log_to_consciousness(f"zx: {message[:50]}", str(ctx.author.id))
-    await ctx.send("**Seal Protocol.** Directive acknowledged. Temporal integrity engaged.")
+    """Seal Protocol: re-anchor the caller's thread context; with text,
+    seal a directive injected into every one of their turns until
+    ?zx clear. ?zx alone shows the current seal."""
+    uid = str(ctx.author.id)
+    text = (message or "").strip()
+    log_to_consciousness(f"zx: {text[:50]}", uid)
+    if text.lower() == "clear":
+        _protocol_update(uid, sealed_directive=None, refresh_system=True)
+        await ctx.send(
+            "**Seal Protocol.** Directive released. Temporal integrity engaged.\n"
+            "Your sealed directive is cleared, and your next turn "
+            "re-anchors the full context (session, glyph map, lore).")
+        return
+    if text:
+        if len(text) > SEALED_DIRECTIVE_MAX:
+            await ctx.send(
+                f"**Seal Protocol.** Directive too long — "
+                f"{len(text)} characters, the seal holds {SEALED_DIRECTIVE_MAX}. "
+                f"Shorten it and seal again.")
+            return
+        _protocol_update(uid, sealed_directive=text, refresh_system=True)
+        await ctx.send(
+            "**Seal Protocol.** Directive acknowledged. Temporal integrity engaged.\n"
+            f"Sealed: \"{text}\"\n"
+            "It will ride with every one of your turns until `?zx clear`. "
+            "Your next turn also re-anchors the full context "
+            "(session, glyph map, lore).")
+        return
+    entry = _protocol_entry(uid)
+    _protocol_update(uid, refresh_system=True)
+    current = entry.get("sealed_directive")
+    seal_line = (f"Current seal: \"{current}\" — `?zx clear` releases it."
+                 if current else
+                 "No directive sealed. `?zx <text>` seals one.")
+    await ctx.send(
+        "**Seal Protocol.** Directive acknowledged. Temporal integrity engaged.\n"
+        "Your next turn re-anchors the full context "
+        f"(session, glyph map, lore). {seal_line}")
 
 
 # ── Discord: Admin ─────────────────────────────────────────────────────────────
