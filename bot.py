@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.12.0"
+__version__ = "1.13.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -31,7 +31,7 @@ __version__ = "1.12.0"
 import discord
 from discord.ext import commands as discord_commands
 
-import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata
+import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata, time, email.utils
 import urllib.parse
 from typing import Optional, Dict, List, cast
 from dotenv import load_dotenv
@@ -116,6 +116,11 @@ CLOUDFLARE_API_BASE   = os.getenv("CLOUDFLARE_API_BASE", "https://api.cloudflare
 LOCAL_SD_URL        = os.getenv("LOCAL_SD_URL", "http://127.0.0.1:7860").rstrip("/")
 LOCAL_SD_ENABLED    = os.getenv("LOCAL_SD_ENABLED", "1") == "1"
 LOCAL_SD_CHECKPOINT = os.getenv("LOCAL_SD_CHECKPOINT", "dreamlike-diffusion-1.0.safetensors")
+
+# HotBits fresh-bytes key (v1.13.0): Geiger-decay bytes, server-side
+# only — the bot's .env on Alistair's PC satisfies that; no Worker.
+# Paste the key here yourself; never in chat or the repo.
+HOTBITS_API_KEY = os.getenv("HOTBITS_API_KEY", "").strip()
 
 # Image negatives — per mode since v1.9.0 (locked 2026-12-09). Dream avoids
 # form and structure (formless, abstract, dreamy); sigil avoids the
@@ -339,6 +344,7 @@ QRNG_NAMES = {
     "qrypt": "Qrypt — Atlas QRNG (EaaS)",
     "outshift": "Outshift — pre-generated QRNG",
     "qci": "QCi — pre-generated QRNG",
+    "hotbits": "HotBits — Geiger decay",
 }
 # Pool order extends to eight for fetching and display. Glyphs are
 # selected from the live tier's interleaved bytes (shared tier only
@@ -352,7 +358,9 @@ QRNG_CONTRAST_SOURCES = ("outshift", "qci")
 # asker-specific imprint. The split shows where a deviation lives.
 # No main-six Stouffer: the tiers and the baseline field are
 # the whole readout (drop the old, 2026-12-13).
-QRNG_LIVE_SOURCES = ("anu", "lfdr", "qbitseed")
+# HotBits joins the live tier only on ?sscry, only when its bucket
+# holds a full draw (v1.13.0); it is absent from every other reading.
+QRNG_LIVE_SOURCES = ("anu", "lfdr", "qbitseed", "hotbits")
 QRNG_SHARED_SOURCES = ("nqsn", "nist", "qrypt")
 QRNG_RELAYS = [
     ("relay · allorigins", lambda u: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(u, safe="")),
@@ -563,6 +571,191 @@ async def _qrng_fetch_all():
         drand["stats"] = _qrng_zscore(drand["bytes"])
         drand["sha256"] = hashlib.sha256(drand["bytes"]).hexdigest()
     return fresh, pair, drand, failures
+
+
+# ── HotBits (v1.13.0) ────────────────────────────────────────────────────────
+# Fresh Geiger-decay bytes from hotbits.tinymachines.ai, keyed and
+# rationed: max 64 bytes/request, bucket refills 13 bytes/hour
+# (~4-5 full draws/day). Bot-only, ?sscry-only, bucket-guarded: the
+# bot models the bucket locally and only asks when a full 64 bytes
+# should be there. The gateway charges the budget before asking its
+# upstream and does not refund a failed upstream (its published
+# schema), so a 503 or a malformed 200 still debits the model; a 429
+# carries Retry-After and resyncs the model to server truth. The
+# MCP seeds/archive tools serve replayed bits and are never used.
+HOTBITS_URL = "https://hotbits.tinymachines.ai/v1/hex?n=64"
+HOTBITS_DRAW_BYTES = 64
+HOTBITS_REFILL_PER_HOUR = 13.0
+# Bucket cap is not published; model cap 128 (two draws) so idle
+# time can bank a second reading, with 429 resync correcting any
+# overstatement. Flagged for Alistair/Spicy to confirm.
+HOTBITS_BUCKET_CAP = 128.0
+HOTBITS_BUCKET_PATH = os.path.join(BASE_DIR, "hotbits_bucket.json")
+
+
+def _hotbits_bucket_available(now_ts: float) -> float:
+    """Modelled bucket bytes now. No state file: assume one full
+    draw (the bucket was full when the key was granted); a 429
+    resyncs if that assumption is wrong."""
+    try:
+        with open(HOTBITS_BUCKET_PATH, encoding="utf-8") as f:
+            state = json.load(f)
+        stored = float(state["bytes"])
+        updated = float(state["updated_ts"])
+    except Exception:  # noqa: BLE001 — missing/corrupt state = fresh model
+        return float(HOTBITS_DRAW_BYTES)
+    elapsed_h = max(0.0, (now_ts - updated) / 3600.0)
+    return min(HOTBITS_BUCKET_CAP, stored + HOTBITS_REFILL_PER_HOUR * elapsed_h)
+
+
+def _hotbits_bucket_save(available: float, now_ts: float):
+    try:
+        os.makedirs(BASE_DIR, exist_ok=True)
+        with open(HOTBITS_BUCKET_PATH, "w", encoding="utf-8") as f:
+            json.dump({"bytes": available, "updated_ts": now_ts}, f)
+    except Exception:  # noqa: BLE001 — model persistence must never break a reading
+        pass
+
+
+def _hotbits_fmt_wait(hours: float) -> str:
+    if hours >= 48:
+        return f"~{hours / 24:.1f} days"
+    if hours >= 1:
+        return f"~{hours:.1f}h"
+    return f"~{max(1, round(hours * 60))} min"
+
+
+async def _hotbits_request(api_key: str):
+    """One GET to the gateway. Returns (status, headers, body_text).
+    Seam for tests; the key travels only in the Authorization header."""
+    async with aiohttp.ClientSession() as session:
+        async with session.get(
+                HOTBITS_URL,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=aiohttp.ClientTimeout(total=20)) as resp:
+            return resp.status, dict(resp.headers), await resp.text()
+
+
+def _hotbits_parse_hex(body_text: str):
+    """Find the 128-hex string in the gateway's JSON (hex string,
+    byte count and source per its schema; field names unpublished,
+    so search values rather than assuming a key)."""
+    try:
+        data = json.loads(body_text)
+    except Exception:  # noqa: BLE001
+        return None
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            s = item.strip()
+            if len(s) == HOTBITS_DRAW_BYTES * 2:
+                try:
+                    return bytes.fromhex(s)
+                except ValueError:
+                    pass
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return None
+
+
+def _hotbits_retry_after_s(headers: dict):
+    raw = None
+    for k, v in (headers or {}).items():
+        if k.lower() == "retry-after":
+            raw = str(v).strip()
+            break
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        when = email.utils.parsedate_to_datetime(raw)
+        return max(0.0, when.timestamp() - time.time())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _hotbits_draw(now_ts: float = None):
+    """?sscry-only bucket-guarded HotBits draw. Returns
+    (source_dict_or_None, draw_block_line, ai_fact). Never raises:
+    every failure proceeds on the usual live three, labelled."""
+    now_ts = time.time() if now_ts is None else now_ts
+    proceed = " — reading proceeds on the usual live three"
+    if not HOTBITS_API_KEY:
+        line = "HotBits: no key configured (HOTBITS_API_KEY in .env)" + proceed
+        return None, line, " HotBits not drawn: no key configured."
+    available = _hotbits_bucket_available(now_ts)
+    if available < HOTBITS_DRAW_BYTES:
+        wait_h = (HOTBITS_DRAW_BYTES - available) / HOTBITS_REFILL_PER_HOUR
+        line = (f"HotBits: bucket short (~{available:.0f} of {HOTBITS_DRAW_BYTES} bytes, "
+                f"full in {_hotbits_fmt_wait(wait_h)})" + proceed)
+        return None, line, (f" HotBits not drawn: bucket short "
+                            f"(~{available:.0f} of {HOTBITS_DRAW_BYTES} bytes).")
+    try:
+        status, headers, body = await _hotbits_request(HOTBITS_API_KEY)
+    except asyncio.TimeoutError:
+        # The request may have reached the gateway, which charges
+        # before asking upstream: debit the model, label honestly.
+        _hotbits_bucket_save(max(0.0, available - HOTBITS_DRAW_BYTES), now_ts)
+        line = "HotBits: timed out after 20s (bucket debited, charge unknown)" + proceed
+        return None, line, " HotBits not drawn: request timed out."
+    except Exception as e:  # noqa: BLE001 — connection-level: not charged
+        line = f"HotBits: unavailable ({type(e).__name__})" + proceed
+        return None, line, " HotBits not drawn: connection failed."
+    if status == 200:
+        raw = _hotbits_parse_hex(body)
+        # Charged before upstream per gateway schema: debit either way.
+        left = max(0.0, available - HOTBITS_DRAW_BYTES)
+        _hotbits_bucket_save(left, now_ts)
+        if raw is None:
+            line = "HotBits: malformed response (bucket debited)" + proceed
+            return None, line, " HotBits not drawn: malformed response."
+        source = {"id": "hotbits", "bytes": raw,
+                  "sample_time": datetime.datetime.now(datetime.timezone.utc),
+                  "ref": "exclusive collapse · ?sscry only",
+                  "via": "direct · key in .env"}
+        source["stats"] = _qrng_zscore(raw)
+        source["sha256"] = hashlib.sha256(raw).hexdigest()
+        line = (f"HotBits: {HOTBITS_DRAW_BYTES} fresh Geiger-decay bytes joined the live tier "
+                f"(exclusive collapse) · bucket ~{left:.0f} bytes left, refills "
+                f"{HOTBITS_REFILL_PER_HOUR:.0f}/hour")
+        fact = (" HotBits Geiger-decay bytes joined the live tier for this reading "
+                "(exclusive collapse, ?sscry only).")
+        return source, line, fact
+    if status == 429:
+        retry_s = _hotbits_retry_after_s(headers)
+        if retry_s is not None:
+            retry_h = retry_s / 3600.0
+            # Resync: model reaches a full draw exactly at Retry-After.
+            full_in_h = HOTBITS_DRAW_BYTES / HOTBITS_REFILL_PER_HOUR
+            if retry_h <= full_in_h:
+                _hotbits_bucket_save(
+                    max(0.0, HOTBITS_DRAW_BYTES - HOTBITS_REFILL_PER_HOUR * retry_h), now_ts)
+            else:
+                _hotbits_bucket_save(0.0, now_ts + (retry_h - full_in_h) * 3600.0)
+            wait = _hotbits_fmt_wait(retry_h)
+            what = ("monthly cap reached server-side" if retry_h >= 48
+                    else "bucket empty server-side")
+            line = f"HotBits: {what} (429, retry in {wait})" + proceed
+            return None, line, f" HotBits not drawn: {what}."
+        _hotbits_bucket_save(0.0, now_ts)
+        line = "HotBits: budget exhausted server-side (429, no Retry-After)" + proceed
+        return None, line, " HotBits not drawn: budget exhausted server-side."
+    if status == 503:
+        # Budget stays spent on a down source (gateway schema).
+        _hotbits_bucket_save(max(0.0, available - HOTBITS_DRAW_BYTES), now_ts)
+        line = "HotBits: source down (503, bucket debited, nothing substituted)" + proceed
+        return None, line, " HotBits not drawn: source down."
+    if status == 401:
+        line = "HotBits: key rejected (401) — check HOTBITS_API_KEY in .env" + proceed
+        return None, line, " HotBits not drawn: key rejected."
+    line = f"HotBits: unavailable (HTTP {status})" + proceed
+    return None, line, f" HotBits not drawn: HTTP {status}."
 
 
 def _qrng_interleave(sources) -> bytes:
@@ -3045,7 +3238,10 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     or ?sscry (three glyphs, scrying voice).
 
     1. Fetch the main six quantum sources, the pre-generated pair
-       (Outshift, QCi), and DRAND simultaneously.
+       (Outshift, QCi), and DRAND simultaneously. On ?sscry only,
+       also attempt the bucket-guarded HotBits draw (Geiger decay,
+       64 fresh bytes when the modelled bucket is full); it joins
+       the live tier for that reading, labelled either way.
     2. Choose the glyphs by rejection sampling from the interleaved
        live/on-demand bytes (ANU, LfDR, QbitSeed) — personal bits
        collapsed in response to the asking determine the reading.
@@ -3071,6 +3267,16 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     prefix = "sscry" if kind == "sscry" else ("qspread" if is_spread else "qscry")
     q = (question or "").strip() or "Open reading — no question given."
     fresh, pair, drand, failures = await _qrng_fetch_all()
+    hotbits_line = hotbits_fact = None
+    hotbits_drawn = False
+    if kind == "sscry":
+        hb_source, hotbits_line, hotbits_fact = await _hotbits_draw()
+        if hb_source is not None:
+            hotbits_drawn = True
+            # Display order: after the usual live three.
+            idx = max((i for i, s in enumerate(fresh)
+                       if s["id"] in ("anu", "lfdr", "qbitseed")), default=-1)
+            fresh.insert(idx + 1, hb_source)
     if not fresh:
         detail = "; ".join(f"{QRNG_NAMES.get(k, k)}: {v}" for k, v in failures.items()) or "all sources failed"
         await send_fn(
@@ -3133,6 +3339,8 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     else:
         alpha_shared_part = "α_shared — (no baseline draw)"
     lines.append(f"Tiers: live Z {_tier_z(tiers['live'])} · shared Z {_tier_z(tiers['shared'])} · {alpha_shared_part}")
+    if hotbits_line:
+        lines.append(hotbits_line)
     lines.append(f"Per-source: {src_line}")
     if drand is not None:
         lines.append(f"Control: DRAND z {_qrng_fmt_z(drand['stats']['z'])} ({drand['ref']}) — non-quantum, excluded from both tiers")
@@ -3166,7 +3374,9 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     for s in fresh + pair:
         lines.append(f"{QRNG_NAMES[s['id']]} · {s['ref']} · {s['via']} · SHA-256 `{s['sha256'][:12]}…`")
     lines.append(f"Bytes used: {ent.pos} of {len(pool)} — glyphs chosen by rejection sampling from the interleaved {'shared (fallback)' if selection_fallback else 'live/on-demand'} bytes.")
-    lines.append("Costs 1 ANU + 1 QbitSeed + 1 Qrypt request; Outshift/QCi pre-generated draws are not quota-counted. One draw proves nothing; the figures are data points, not a verdict.")
+    lines.append("Costs 1 ANU + 1 QbitSeed + 1 Qrypt request; Outshift/QCi pre-generated draws are not quota-counted."
+                 + (f" HotBits spent {HOTBITS_DRAW_BYTES} bucket bytes." if hotbits_drawn else "")
+                 + " One draw proves nothing; the figures are data points, not a verdict.")
     lines.append(_qrng_quota_line({s["id"]: s.get("quota") for s in fresh}))
     draw_block = "\n".join(lines)
     await send_chunks(send_fn, draw_block)
@@ -3204,6 +3414,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         + pair_fact
         + tier_fact
         + selection_fact
+        + (hotbits_fact or "")
     )
     system = (
         f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
@@ -4018,7 +4229,8 @@ async def d_status(ctx: discord_commands.Context):
         f"Claude: {'✅' if ANTHROPIC_API_KEY else '❌'} | "
         f"Gemini: {'✅' if GEMINI_API_KEY else '❌'} | "
         f"Images: {'Local SD ✅ (primary)' if LOCAL_SD_ENABLED else 'Local SD off'} / {'Cloudflare ✅ fallback' if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else 'Cloudflare — (set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)'}\n"
-        f"QRNG: ✅ ANU · LfDR · NQSN · QbitSeed · NIST · Qrypt (Atlas) + Outshift · QCi pre-generated baseline + DRAND control — no keys in .env"
+        f"QRNG: ✅ ANU · LfDR · NQSN · QbitSeed · NIST · Qrypt (Atlas) + Outshift · QCi pre-generated baseline + DRAND control"
+        f" + HotBits Geiger (?sscry bucket, {'key set' if HOTBITS_API_KEY else 'no key'})"
     )
 
 
