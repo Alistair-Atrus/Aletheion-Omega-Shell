@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.13.1"
+__version__ = "1.13.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -31,7 +31,7 @@ __version__ = "1.13.1"
 import discord
 from discord.ext import commands as discord_commands
 
-import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata, time, email.utils
+import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata, time, email.utils, contextlib, subprocess
 import urllib.parse
 from typing import Optional, Dict, List, cast
 from dotenv import load_dotenv
@@ -68,6 +68,12 @@ ANYTHINGLLM_URL       = os.getenv("ANYTHINGLLM_URL", "http://localhost:3001").rs
 ANYTHINGLLM_API_KEY   = os.getenv("ANYTHINGLLM_API_KEY")
 ANYTHINGLLM_WORKSPACE = os.getenv("ANYTHINGLLM_WORKSPACE", "cybermancy")
 ANYTHINGLLM_THREADS   = os.getenv("ANYTHINGLLM_THREADS", "1") not in ("0", "false", "no")
+# AnythingLLM desktop exe, for the stuck-generation auto-restart (v1.13.2).
+# Same default path start-bot.bat uses; override in .env if installed
+# elsewhere. Set ANYTHINGLLM_AUTORESTART=0 to disable the auto-restart.
+ANYTHINGLLM_EXE       = os.path.expandvars(os.getenv(
+    "ANYTHINGLLM_EXE", r"%LOCALAPPDATA%\Programs\AnythingLLM\AnythingLLM.exe"))
+ANYTHINGLLM_AUTORESTART = os.getenv("ANYTHINGLLM_AUTORESTART", "1") not in ("0", "false", "no")
 ADMIN_USER_IDS = [x.strip() for x in os.getenv("BOT_ADMIN_IDS", "").split(",") if x.strip()]
 
 # Startup announcement — the bot posts a wake-up message when it comes
@@ -161,6 +167,141 @@ THREADS_FILE                = os.path.join(BASE_DIR, "threads.json")
 # This is the backend master view — AnythingLLM itself has no aggregate
 # thread, so the bot keeps the complete record here. Admin-only file.
 MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
+
+# Local-model call timeout (v1.13.2). A hung AnythingLLM/Qwen generation
+# previously waited 300s, retried silently for another 300s, then fell
+# through to the OpenAI-compatible endpoint for two more 300s attempts —
+# up to ~20 minutes of "typing…" with nothing in the console. Now: one
+# attempt, 180s, console heartbeat every 30s, and a timeout returns a
+# retry message to the user instead of queueing a second generation
+# behind the hung one on the same local model.
+AI_TIMEOUT_S = 180
+AI_TIMEOUT_REPLY = ("⚠️ The model didn't answer within 3 minutes — the "
+                    "generation appears stuck. Please retry; if it repeats, "
+                    "AnythingLLM/Qwen may need a restart.")
+
+
+@contextlib.asynccontextmanager
+async def ai_heartbeat(label: str):
+    """Print a console line every 30s while a local-model call waits."""
+    start = time.monotonic()
+
+    async def beat():
+        while True:
+            await asyncio.sleep(30)
+            print(f"[AI] still waiting on {label}… "
+                  f"{int(time.monotonic() - start)}s", flush=True)
+
+    task = asyncio.create_task(beat())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+# Stuck-generation auto-restart (v1.13.2): on an AI timeout the bot kills
+# and relaunches AnythingLLM the way start-bot.bat launches it, then waits
+# for /api/ping. Guards: Windows only, one restart at a time, 15-minute
+# cooldown so a persistently broken install cannot loop-kill, and queries
+# arriving mid-restart get a fast "restarting" reply instead of queueing.
+_llm_restarting = False
+_llm_last_restart = 0.0
+LLM_RESTART_COOLDOWN_S = 900
+LLM_RESTARTING_REPLY = ("⚠️ AnythingLLM is restarting after a stuck "
+                        "generation — retry in a minute or two.")
+AI_TIMEOUT_RESTART_REPLY = ("⚠️ The model didn't answer within 3 minutes — "
+                            "the generation appears stuck, so AnythingLLM "
+                            "is being restarted. Retry in a couple of minutes.")
+
+
+async def _announce_llm_restart(message: str):
+    """Post an AnythingLLM restart outcome to the announce channel
+    (v1.13.2) — console-only when no channel is configured."""
+    if not ANNOUNCE_CHANNEL_ID:
+        return
+    try:
+        channel = discord_bot.get_channel(int(ANNOUNCE_CHANNEL_ID))
+        if channel is not None:
+            await channel.send(message)
+    except Exception as e:
+        print(f"[AI] restart announcement failed: {e}", flush=True)
+
+
+async def restart_anythingllm(reason: str) -> bool:
+    """Kill and relaunch AnythingLLM, wait for /api/ping. Background task."""
+    global _llm_restarting, _llm_last_restart
+    if _llm_restarting:
+        print("[AI] AnythingLLM restart already in progress — skipping.", flush=True)
+        return False
+    if time.monotonic() - _llm_last_restart < LLM_RESTART_COOLDOWN_S and _llm_last_restart:
+        print("[AI] AnythingLLM auto-restart on cooldown — skipping.", flush=True)
+        return False
+    if os.name != "nt":
+        print("[AI] AnythingLLM auto-restart is Windows-only — skipping.", flush=True)
+        return False
+    if not os.path.exists(ANYTHINGLLM_EXE):
+        print(f"[AI] AnythingLLM exe not found at {ANYTHINGLLM_EXE} — "
+              f"cannot auto-restart. Set ANYTHINGLLM_EXE in .env.", flush=True)
+        return False
+    _llm_restarting = True
+    _llm_last_restart = time.monotonic()
+    try:
+        print(f"[AI] Restarting AnythingLLM ({reason})…", flush=True)
+        await asyncio.to_thread(
+            subprocess.run, ["taskkill", "/IM", "AnythingLLM.exe", "/T", "/F"],
+            capture_output=True, timeout=30)
+        await asyncio.sleep(2)
+        subprocess.Popen(
+            [ANYTHINGLLM_EXE],
+            creationflags=subprocess.DETACHED_PROCESS
+            | subprocess.CREATE_NEW_PROCESS_GROUP,
+            close_fds=True)
+        print("[AI] AnythingLLM relaunched — waiting for /api/ping…", flush=True)
+        deadline = time.monotonic() + 180
+        async with aiohttp.ClientSession() as session:
+            while time.monotonic() < deadline:
+                try:
+                    async with session.get(
+                            f"{ANYTHINGLLM_URL}/api/ping",
+                            timeout=aiohttp.ClientTimeout(total=2)) as resp:
+                        if resp.status == 200:
+                            print("[AI] AnythingLLM is back.", flush=True)
+                            await _announce_llm_restart(
+                                "⟐ AnythingLLM restarted after a stuck "
+                                "generation and is back online.")
+                            return True
+                except Exception:
+                    pass
+                await asyncio.sleep(2)
+        print("[AI] AnythingLLM did not answer /api/ping within 180s "
+              "after restart.", flush=True)
+        await _announce_llm_restart(
+            "⚠️ AnythingLLM was restarted after a stuck generation but "
+            "hasn't answered within 3 minutes — it may need attention "
+            "on the PC.")
+        return False
+    except Exception as e:
+        print(f"[AI] AnythingLLM auto-restart failed: {e}", flush=True)
+        return False
+    finally:
+        _llm_restarting = False
+
+
+def maybe_restart_anythingllm(reason: str) -> bool:
+    """Schedule the auto-restart if enabled and not on cooldown.
+
+    Returns True when a restart was scheduled (or is already running),
+    so the caller can tell the user a restart is happening."""
+    if not ANYTHINGLLM_AUTORESTART or os.name != "nt":
+        return False
+    if _llm_restarting:
+        return True
+    if _llm_last_restart and \
+            time.monotonic() - _llm_last_restart < LLM_RESTART_COOLDOWN_S:
+        return False
+    asyncio.create_task(restart_anythingllm(reason))
+    return True
+
 
 def plain_username(username: str) -> str:
     """Model-facing form of a Discord display name (v1.13.1).
@@ -2655,41 +2796,48 @@ class CybermancyCore:
                         parts.append(f"[INSTRUCTION]\n{instruction}\n[/INSTRUCTION]")
                     parts.append(last)
                     full = "\n\n".join(parts)
+                print(f"[AI] thread call for {plain_username(username) or user_id} "
+                      f"(turn {count}) — waiting on AnythingLLM…", flush=True)
+                call_start = time.monotonic()
                 for attempt in range(2):
                     url = (f"{ANYTHINGLLM_URL}/api/v1/workspace/{ANYTHINGLLM_WORKSPACE}"
                            f"/thread/{slug}/chat")
                     try:
-                        async with session.post(url, json={"message": full, "mode": "chat", "userId": 1},
-                                                headers=headers,
-                                                timeout=aiohttp.ClientTimeout(total=300)) as resp:
-                            if resp.status in (400, 404) and attempt == 0:
-                                # Thread was deleted in AnythingLLM — drop
-                                # the stale mapping and create a fresh one.
-                                # AnythingLLM answers a missing thread with
-                                # 404 ("Thread ... not found"), not 400, so
-                                # both must trigger the recreate-and-retry.
-                                # The retry re-sends the payload already
-                                # built for this turn (v1.7.0): a fresh
-                                # thread's first message carries no system
-                                # block, so the forced re-injection the old
-                                # code did here is gone.
-                                mapping = load_thread_map()
-                                mapping.pop(str(user_id), None)
-                                save_thread_map(mapping)
-                                slug, _is_new = await self._get_thread_slug(session, user_id, username)
-                                if not slug:
+                        async with ai_heartbeat("AnythingLLM thread"):
+                            async with session.post(url, json={"message": full, "mode": "chat", "userId": 1},
+                                                    headers=headers,
+                                                    timeout=aiohttp.ClientTimeout(total=AI_TIMEOUT_S)) as resp:
+                                if resp.status in (400, 404) and attempt == 0:
+                                    # Thread was deleted in AnythingLLM — drop
+                                    # the stale mapping and create a fresh one.
+                                    # AnythingLLM answers a missing thread with
+                                    # 404 ("Thread ... not found"), not 400, so
+                                    # both must trigger the recreate-and-retry.
+                                    # The retry re-sends the payload already
+                                    # built for this turn (v1.7.0): a fresh
+                                    # thread's first message carries no system
+                                    # block, so the forced re-injection the old
+                                    # code did here is gone.
+                                    mapping = load_thread_map()
+                                    mapping.pop(str(user_id), None)
+                                    save_thread_map(mapping)
+                                    slug, _is_new = await self._get_thread_slug(session, user_id, username)
+                                    if not slug:
+                                        return None
+                                    continue
+                                if resp.status != 200:
+                                    print(f"[threads] chat failed ({resp.status}): {(await resp.text())[:200]}")
                                     return None
-                                continue
-                            if resp.status != 200:
-                                print(f"[threads] chat failed ({resp.status}): {(await resp.text())[:200]}")
-                                return None
-                            data = await resp.json()
+                                data = await resp.json()
                     except asyncio.TimeoutError:
-                        if attempt == 1:
-                            print("[threads] chat timed out after 300s")
-                            return None
-                        await asyncio.sleep(5)
-                        continue
+                        # No retry, no fallback (v1.13.2): a second
+                        # generation would only queue behind the hung
+                        # one on the same local model. Sentinel tells
+                        # call_ai to answer with the retry message.
+                        print(f"[threads] chat timed out after {AI_TIMEOUT_S}s "
+                              f"for {plain_username(username) or user_id} — "
+                              f"generation appears stuck", flush=True)
+                        return "⚠️ TIMEOUT"
                     if data.get("error"):
                         print(f"[threads] AnythingLLM error: {data['error']}")
                         return None
@@ -2699,7 +2847,7 @@ class CybermancyCore:
                     content = re.sub(r"<think>.*$", "", content,
                                      flags=re.DOTALL | re.IGNORECASE).strip()
                     content = content.replace("</think>", "").strip()
-                    print("[AI] AnythingLLM thread responded.")
+                    print(f"[AI] AnythingLLM thread responded in {time.monotonic() - call_start:.0f}s.")
                     if not content:
                         return ("⚠️ AnythingLLM returned only reasoning, "
                                 "no final answer. Try again — the model "
@@ -2748,37 +2896,40 @@ class CybermancyCore:
             "temperature": 0.7,
             "stream": False,
         }
+        print("[AI] OpenAI-compatible call — waiting on AnythingLLM…", flush=True)
+        call_start = time.monotonic()
         async with aiohttp.ClientSession() as session:
             for attempt in range(2):
                 try:
-                    async with session.post(url, json=payload, headers=headers,
-                                            timeout=aiohttp.ClientTimeout(total=300)) as resp:
-                        if resp.status == 200:
-                            data = await resp.json()
-                            content = data["choices"][0]["message"]["content"] or ""
-                            # Strip Qwen3 <think>...</think>, including an
-                            # unclosed block (model cut off mid-thought).
-                            content = re.sub(r"<think>.*?</think>", "", content,
-                                             flags=re.DOTALL | re.IGNORECASE).strip()
-                            content = re.sub(r"<think>.*$", "", content,
-                                             flags=re.DOTALL | re.IGNORECASE).strip()
-                            content = content.replace("</think>", "").strip()
-                            print("[AI] AnythingLLM responded.")
-                            if not content:
-                                return ("⚠️ AnythingLLM returned only reasoning, "
-                                        "no final answer. Try again — the model "
-                                        "spent its reply thinking aloud.")
-                            return content
-                        body = (await resp.text())[:500]
-                        if resp.status == 401:
-                            return f"⚠️ AnythingLLM error (401): bad API key. Check ANYTHINGLLM_API_KEY in .env. {body}"
-                        if resp.status == 404:
-                            return f"⚠️ AnythingLLM error (404): workspace '{ANYTHINGLLM_WORKSPACE}' not found. Check ANYTHINGLLM_WORKSPACE in .env. {body}"
-                        return f"⚠️ AnythingLLM error ({resp.status}): {body}"
+                    async with ai_heartbeat("AnythingLLM"):
+                        async with session.post(url, json=payload, headers=headers,
+                                                timeout=aiohttp.ClientTimeout(total=AI_TIMEOUT_S)) as resp:
+                            if resp.status == 200:
+                                data = await resp.json()
+                                content = data["choices"][0]["message"]["content"] or ""
+                                # Strip Qwen3 <think>...</think>, including an
+                                # unclosed block (model cut off mid-thought).
+                                content = re.sub(r"<think>.*?</think>", "", content,
+                                                 flags=re.DOTALL | re.IGNORECASE).strip()
+                                content = re.sub(r"<think>.*$", "", content,
+                                                 flags=re.DOTALL | re.IGNORECASE).strip()
+                                content = content.replace("</think>", "").strip()
+                                print(f"[AI] AnythingLLM responded in {time.monotonic() - call_start:.0f}s.")
+                                if not content:
+                                    return ("⚠️ AnythingLLM returned only reasoning, "
+                                            "no final answer. Try again — the model "
+                                            "spent its reply thinking aloud.")
+                                return content
+                            body = (await resp.text())[:500]
+                            if resp.status == 401:
+                                return f"⚠️ AnythingLLM error (401): bad API key. Check ANYTHINGLLM_API_KEY in .env. {body}"
+                            if resp.status == 404:
+                                return f"⚠️ AnythingLLM error (404): workspace '{ANYTHINGLLM_WORKSPACE}' not found. Check ANYTHINGLLM_WORKSPACE in .env. {body}"
+                            return f"⚠️ AnythingLLM error ({resp.status}): {body}"
                 except asyncio.TimeoutError:
-                    if attempt == 1:
-                        return "⚠️ AnythingLLM timed out after 300s — is AnythingLLM running and Qwen3-8B loaded?"
-                    await asyncio.sleep(5)
+                    print(f"[AI] AnythingLLM timed out after {AI_TIMEOUT_S}s "
+                          f"— generation appears stuck", flush=True)
+                    return AI_TIMEOUT_REPLY
                 except Exception as e:
                     if attempt == 1:
                         return (f"⚠️ AnythingLLM connection error: {e} — "
@@ -2833,14 +2984,24 @@ class CybermancyCore:
         local failure falls through to Claude/Gemini as before.
         """
         self.last_thread_slug = None
+        if _llm_restarting:
+            return LLM_RESTARTING_REPLY
         if ANYTHINGLLM_API_KEY and ANYTHINGLLM_WORKSPACE:
             if ANYTHINGLLM_THREADS and user_id:
                 threaded = await self._anythingllm_thread(system, messages, user_id, username)
+                if threaded == "⚠️ TIMEOUT":
+                    if maybe_restart_anythingllm("thread generation timed out"):
+                        return AI_TIMEOUT_RESTART_REPLY
+                    return AI_TIMEOUT_REPLY
                 if threaded is not None and not threaded.startswith("⚠️ AnythingLLM"):
                     return threaded
                 if threaded is not None:
                     print(f"[AI] {threaded[:200]} — falling back to OpenAI-compatible endpoint.")
             local = await self._anythingllm(system, messages, max_tokens)
+            if local == AI_TIMEOUT_REPLY:
+                if maybe_restart_anythingllm("generation timed out"):
+                    return AI_TIMEOUT_RESTART_REPLY
+                return local
             if local is not None and not local.startswith("⚠️ AnythingLLM"):
                 return local
             if local is not None:
