@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.4] — HotBits bucket cap confirmed (2026-12-14)
+
+- Spicy answered: the bucket holds **64 bytes at most**, not the modelled 128 — no banking a second draw. Local model cap drops to 64 so the bot's refill estimate is exact (the 429 resync already self-corrected meanwhile). Also confirmed: refill 13 bytes/hour, single request up to 64 bytes, 10,000 bytes/month counted from the 1st (UTC), over-limit 429 with Retry-After and nothing charged.
+- README gains a Support section with Alistair's Ko-fi (https://ko-fi.com/alistairatrus11), part of adding it across all the tools; `?help` unchanged by his ruling.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.4.
+
 ## [1.14.3] — Quiet child processes (2026-12-14)
 
 - **Fix:** AnythingLLM relaunched by the auto-restart inherited the bot console and flooded it with backend logs (seen live 2026-12-14: Eronin's stuck generation, restart, full AnythingLLM boot log in the bot window). Relaunch now redirects stdin/stdout/stderr to DEVNULL, same as start-bot.bat's detached launch; Forge lazy-start likewise. Bot console shows only bot lines again.
