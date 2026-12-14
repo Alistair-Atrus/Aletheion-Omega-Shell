@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.13.2**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.0**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -70,7 +70,10 @@ Lore is personal. When something genuinely meaningful emerges from a person's in
 
 Anyone can add their own lore with `?lore_add` or `?lore_submit`. Only admins can remove lore, with `?lore_remove`. Lore is only ever injected into `?query` — rituals do not get it.
 
-Two small protocol commands: `?sx` puts the system into stillness (Silence Protocol), and `?zx` acknowledges a directive and engages temporal integrity (Seal Protocol).
+Two protocol commands, inherited from Astrust's original bot where they were placeholders reserved for future expansion — now implemented, per-user:
+
+- `?sx` — **Silence Protocol.** Sets a one-shot stillness instruction on your next AI turn (`?query` or ritual): the reply is directed to come from stillness — fewer words, no ornament for its own sake — then the stillness is spent. Invoke `?sx` again for another still turn; it is never a mode that stays on. It affects only your next turn and only you.
+- `?zx` — **Seal Protocol.** Re-anchors your thread: your next turn re-sends the full context (session, glyph map, lore) on top of the existing thread, sealing it against drift. `?zx <text>` additionally seals a directive (up to 500 characters) that is injected into every one of your turns until you release it with `?zx clear`. `?zx` alone shows your current seal. Sealed directives are yours only — never injected into anyone else's turns.
 
 ### Per-user threads and the master log
 
@@ -94,7 +97,8 @@ Free commands — open to everyone:
 - `?dream <prompt>`, `?sigil <prompt>` — images
 - `?lore_submit <text>`, `?lore_add` (attach a .txt file) — lore
 - `?m_save`, `?m_ignore` — save or discard a manifestation waiting for your word
-- `?sx`, `?zx` — Silence Protocol / Seal Protocol
+- `?sx` — Silence Protocol: stillness instruction on your next turn only
+- `?zx [text]` — Seal Protocol: re-anchor your context; with text, seal a directive into every turn until `?zx clear`
 
 Admin commands — restricted to `BOT_ADMIN_IDS`:
 
