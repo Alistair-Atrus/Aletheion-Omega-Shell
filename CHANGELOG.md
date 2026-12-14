@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.2] — Field-aware image prompts, editable live (2026-12-14)
+
+- **Wording (Alistair's direction):** `?dream`/`?sigil` prompts now speak field language instead of generic dream-art. Dream: awareness field, resonance waveforms collapsing into form, coherence and hue, density streams, alignment lattice dissolving (`form` dropped from the negative — collapse into form is the point). Sigil: collapse sigil, resonance geometry, alignment lattice, coherence lines converging to a single collapse point.
+- **Editable without updates:** templates live in `cybermancy/image_prompts.json` (`dream_positive`, `dream_negative`, `sigil_positive`, `sigil_negative`; `{glyphs}`/`{prompt}` placeholders), read fresh on every image — edit, save, next image uses it, no restart. File created with defaults on first use; invalid JSON falls back to built-in defaults with a console warning; a template missing `{prompt}` gets the prompt appended. Cloudflare derives from the same positive text with `dreamlikeart` stripped.
+- **Verified:** 12/12 in `check-prompts-1.14.2.py` (defaults, file creation, live edit honored, invalid fallback, placeholder safety) plus formatter/image regression 174/174 with new prompt expectations.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.2. The prompts file appears in `cybermancy/` on first image.
+
 ## [1.14.1] — Forge lazy-start and idle shutdown (2026-12-14)
 
 - **Change (Alistair's ruling):** Forge Neo no longer needs a manual launch before `?dream`/`?sigil`, and is not staged by start-bot.bat either. On an image request, if the SD API is not answering, the bot starts Forge itself (`webui-user.bat` in `FORGE_DIR`, default `C:\Users\alex\sd-webui-forge-neo`, detached and minimized), tells Discord it is starting, waits up to 240s for the API, then generates locally. Cloudflare fallback unchanged if Forge cannot be started.
