@@ -10,6 +10,15 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.0] — Silence and Seal protocols implemented (2026-12-14)
+
+- **Background:** `?sx`/`?zx` were placeholders from Astrust's original bot ("reserved for future expansion" in his GEMINI.md) — a log line and a fixed reply, no state, model never saw them. The README claimed effects that did not exist. Now implemented per-user, stored in the caller's `threads.json` entry; ceremonial reply lines kept, now true, with a plain explanation appended.
+- **`?sx` Silence Protocol:** sets a one-shot stillness instruction on the caller's next AI turn — answer from stillness, fewer words, no ornament for its own sake, glyphs that insist — then is spent. Cannot get stuck on.
+- **`?zx` Seal Protocol:** sets the existing `refresh_system` flag so the caller's next turn re-sends the full context (session, glyph map, lore), re-anchoring against thread drift. `?zx <text>` seals a directive (max 500 chars) injected as `[SEALED DIRECTIVE]` into every one of the caller's turns until `?zx clear`; `?zx` alone shows the current seal. Directives are per-user, never injected into anyone else's turns. Thread creation now preserves protocol fields already on an entry.
+- **Docs:** README protocol section rewritten to explain both commands clearly; `?help` lines likewise.
+- **Verified:** protocol checks (one-shot consume, per-user isolation, directive inject/clear/show, re-anchor flag, length cap, entry preservation) plus name/timeout/formatter/QRNG regressions. See `check-protocols-1.14.0.py`.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.0. No prompt re-paste, no map change.
+
 ## [1.13.2] — AI call timeout, console heartbeat, retry reply (2026-12-14)
 
 - **Bug:** occasionally a query sat at "typing…" for 10+ minutes with nothing in the console. Cause: a hung AnythingLLM/Qwen generation waited 300s, retried silently for another 300s, then fell through to the OpenAI-compatible endpoint for two more 300s attempts — up to ~20 minutes, console silent throughout (prints only on terminal events, first timeout not even logged). The retry/fallback also queued further generations behind the hung one on the same local model.
