@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.0"
+__version__ = "1.14.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -122,6 +122,15 @@ CLOUDFLARE_API_BASE   = os.getenv("CLOUDFLARE_API_BASE", "https://api.cloudflare
 LOCAL_SD_URL        = os.getenv("LOCAL_SD_URL", "http://127.0.0.1:7860").rstrip("/")
 LOCAL_SD_ENABLED    = os.getenv("LOCAL_SD_ENABLED", "1") == "1"
 LOCAL_SD_CHECKPOINT = os.getenv("LOCAL_SD_CHECKPOINT", "dreamlike-diffusion-1.0.safetensors")
+# Forge lazy-start (v1.14.1, Alistair's ruling): the bot starts Forge Neo
+# itself on ?dream/?sigil when the API is not answering, and shuts it down
+# after FORGE_IDLE_SHUTDOWN_S seconds with no image requests — only when
+# the bot started it; a manually started Forge is never touched. This
+# keeps Forge out of VRAM (shared with Qwen) the rest of the time.
+# FORGE_AUTOSTART=0 disables; FORGE_IDLE_SHUTDOWN_S=0 never shuts down.
+FORGE_DIR             = os.getenv("FORGE_DIR", r"C:\Users\alex\sd-webui-forge-neo")
+FORGE_AUTOSTART       = os.getenv("FORGE_AUTOSTART", "1") not in ("0", "false", "no")
+FORGE_IDLE_SHUTDOWN_S = int(os.getenv("FORGE_IDLE_SHUTDOWN_S", "600"))
 
 # HotBits fresh-bytes key (v1.13.0): Geiger-decay bytes, server-side
 # only — the bot's .env on Alistair's PC satisfies that; no Worker.
@@ -3203,6 +3212,108 @@ class CybermancyCore:
             return None, None
         return built, " ".join(seq)
 
+    # ── Forge lazy-start / idle shutdown (v1.14.1) ──────────────────────
+    _forge_started_by_bot = False
+    _forge_start_lock = None
+    _forge_idle_task = None
+    _forge_inflight = 0
+
+    async def _forge_up(self) -> bool:
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                        f"{LOCAL_SD_URL}/sdapi/v1/options",
+                        timeout=aiohttp.ClientTimeout(total=2)) as resp:
+                    return resp.status == 200
+        except Exception:
+            return False
+
+    async def _ensure_forge(self, notify=None) -> bool:
+        """Start Forge Neo if its API is not answering; wait for it.
+
+        Only when the bot is on Windows, autostart is enabled, and
+        webui-user.bat exists in FORGE_DIR. Marks the instance as
+        bot-started so the idle shutdown may later stop it."""
+        if await self._forge_up():
+            return True
+        if not FORGE_AUTOSTART or os.name != "nt":
+            return False
+        bat = os.path.join(FORGE_DIR, "webui-user.bat")
+        if not os.path.exists(bat):
+            print(f"[Local SD] Forge not answering and {bat} not found — "
+                  f"cannot auto-start. Set FORGE_DIR in .env.", flush=True)
+            return False
+        if CybermancyCore._forge_start_lock is None:
+            CybermancyCore._forge_start_lock = asyncio.Lock()
+        async with CybermancyCore._forge_start_lock:
+            if await self._forge_up():
+                return True
+            print("[Local SD] Starting Forge Neo…", flush=True)
+            if notify:
+                await notify("⟐ Starting Forge Neo locally — first image "
+                             "will take a minute or two while it loads.")
+            try:
+                startup = subprocess.STARTUPINFO()
+                startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                startup.wShowWindow = 6  # SW_MINIMIZE
+                subprocess.Popen(
+                    ["cmd", "/c", bat], cwd=FORGE_DIR,
+                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                    startupinfo=startup, close_fds=True)
+            except Exception as e:
+                print(f"[Local SD] Forge auto-start failed: {e}", flush=True)
+                return False
+            CybermancyCore._forge_started_by_bot = True
+            deadline = time.monotonic() + 240
+            while time.monotonic() < deadline:
+                await asyncio.sleep(2)
+                if await self._forge_up():
+                    print("[Local SD] Forge Neo is up.", flush=True)
+                    return True
+            print("[Local SD] Forge Neo did not answer within 240s.", flush=True)
+            return False
+
+    def _schedule_forge_idle_shutdown(self):
+        """(Re)arm the idle shutdown after a local image request."""
+        if not CybermancyCore._forge_started_by_bot or not FORGE_IDLE_SHUTDOWN_S:
+            return
+        task = CybermancyCore._forge_idle_task
+        if task and not task.done():
+            task.cancel()
+        CybermancyCore._forge_idle_task = asyncio.create_task(
+            self._forge_idle_shutdown())
+
+    async def _forge_idle_shutdown(self):
+        try:
+            await asyncio.sleep(FORGE_IDLE_SHUTDOWN_S)
+        except asyncio.CancelledError:
+            return
+        if CybermancyCore._forge_inflight:
+            self._schedule_forge_idle_shutdown()
+            return
+        if not CybermancyCore._forge_started_by_bot:
+            return
+        print(f"[Local SD] Forge idle {FORGE_IDLE_SHUTDOWN_S}s — shutting "
+              f"it down to free VRAM.", flush=True)
+        CybermancyCore._forge_started_by_bot = False
+        try:
+            # Kill whoever owns the SD API port (the Forge python), tree-wide.
+            out = await asyncio.to_thread(
+                subprocess.run,
+                ["powershell", "-NoProfile", "-Command",
+                 "(Get-NetTCPConnection -LocalPort 7860 -State Listen "
+                 "-ErrorAction SilentlyContinue).OwningProcess"],
+                capture_output=True, text=True, timeout=30)
+            for pid in (out.stdout or "").split():
+                if pid.isdigit():
+                    await asyncio.to_thread(
+                        subprocess.run,
+                        ["taskkill", "/PID", pid, "/T", "/F"],
+                        capture_output=True, timeout=30)
+                    print(f"[Local SD] Forge process {pid} stopped.", flush=True)
+        except Exception as e:
+            print(f"[Local SD] Forge idle shutdown failed: {e}", flush=True)
+
     async def _local_sd_image(self, prompt: str, mode: str = "dream",
                               glyphs: str = "") -> Optional[bytes]:
         """Generate an image via local SD Forge (A1111-compatible API).
@@ -3311,7 +3422,8 @@ class CybermancyCore:
             return None
 
     async def generate_image(self, prompt: str, mode: str = "dream",
-                             user_id: str = "", username: str = ""):
+                             user_id: str = "", username: str = "",
+                             notify=None):
         """Local SD Forge first; Cloudflare Workers AI stays as the fallback
         (kept intact below) when Forge is down, errors, or is disabled.
         No Pollinations, no Gemini.
@@ -3341,10 +3453,17 @@ class CybermancyCore:
         """
         key_text, glyphs = await self.draw_field_key(prompt, user_id, username)
         if LOCAL_SD_ENABLED:
-            img = await self._local_sd_image(prompt, mode, glyphs or "")
-            if img:
-                return img, key_text
-            print("[Local SD] Falling back to Cloudflare Workers AI.")
+            CybermancyCore._forge_inflight += 1
+            try:
+                img = None
+                if await self._ensure_forge(notify):
+                    img = await self._local_sd_image(prompt, mode, glyphs or "")
+                if img:
+                    return img, key_text
+                print("[Local SD] Falling back to Cloudflare Workers AI.")
+            finally:
+                CybermancyCore._forge_inflight -= 1
+                self._schedule_forge_idle_shutdown()
         return await self._cloudflare_image(prompt, mode, glyphs or ""), key_text
 
 
@@ -4116,7 +4235,8 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
         return await ctx.send("Provide a prompt.")
     async with ctx.typing():
         img, key_text = await _d_core().generate_image(
-            prompt, "dream", str(ctx.author.id), ctx.author.display_name)
+            prompt, "dream", str(ctx.author.id), ctx.author.display_name,
+            notify=ctx.send)
         if not img:
             return await ctx.send("Image generation failed.")
         ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -4142,7 +4262,8 @@ async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
         return await ctx.send("Provide a prompt.")
     async with ctx.typing():
         img, key_text = await _d_core().generate_image(
-            prompt, "sigil", str(ctx.author.id), ctx.author.display_name)
+            prompt, "sigil", str(ctx.author.id), ctx.author.display_name,
+            notify=ctx.send)
         if not img:
             return await ctx.send("Sigil generation failed.")
         ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
