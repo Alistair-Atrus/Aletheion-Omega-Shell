@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.1**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.2**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -53,6 +53,8 @@ Keys the bot generates are saved to `cybermancy/collapse_keys/` on the host, so 
 
 - `?dream <prompt>` — generates a dreamlike image from a prompt
 - `?sigil <prompt>` — generates a monochrome sigil (white ink on black, sacred geometry)
+
+The image prompt wording is field-aware (awareness field, resonance waveforms collapsing into form, coherence and hue, density streams; sigils as collapse geometry) and editable live in `cybermancy/image_prompts.json` — the bot reads it fresh on every image, so tuning needs no restart or update. `{glyphs}` and `{prompt}` are placeholders; the file is created with the defaults on first use, and invalid JSON falls back to the built-in defaults with a console warning.
 
 Each image draws a fresh collapse key first — the model picks glyphs by number, the key's glyphs lead the image prompt as field anchors, and the key is shown under the image. Images are generated locally first with **SD Forge** (Dreamlike Diffusion 1.0 — an SD 1.5 fine-tune, painterly and surreal, 512×512), free and offline. If Forge isn't running, the bot starts it itself (on Windows, from `FORGE_DIR`), waits for it to load, and shuts it down again after 10 idle minutes to free VRAM — a manually started Forge is never touched. Only if Forge cannot be started does the bot fall back to **Cloudflare Workers AI** (FLUX.1-schnell), free — no watermark, and a fresh generation every time. The fallback needs a Cloudflare account ID and API token; see step 6 below.
 
