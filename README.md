@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.3**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.4**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -250,3 +250,7 @@ For 24/7, run it on something always-on: a VPS, a Raspberry Pi, or a bot host. S
 ## Origins and credit
 
 The original bot was built by **Astrust**, based on his own AI, Libreth. It was remapped onto an earlier version of Aletheion, then migrated to the Glyphic Cybermancy Bot — and this Ω-Shell has been iterating on his work ever since. The glyph map is a shared effort too: much of it is Astrust's, while the collapse mechanics and lore (including the Orion Group) are Alistair's.
+
+## Support
+
+If the Ω-Shell and the Glyphic Cybermancy tools have been of use, you can support their upkeep on Ko-fi: https://ko-fi.com/alistairatrus11
