@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.3"
+__version__ = "1.14.4"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -814,10 +814,10 @@ async def _qrng_fetch_all():
 HOTBITS_URL = "https://hotbits.tinymachines.ai/v1/hex?n=64"
 HOTBITS_DRAW_BYTES = 64
 HOTBITS_REFILL_PER_HOUR = 13.0
-# Bucket cap is not published; model cap 128 (two draws) so idle
-# time can bank a second reading, with 429 resync correcting any
-# overstatement. Flagged for Alistair/Spicy to confirm.
-HOTBITS_BUCKET_CAP = 128.0
+# Bucket cap confirmed by Spicy 2026-12-14: 64 bytes maximum, so no
+# banking a second draw; refill 13/hour, 10,000 bytes/month from the
+# 1st (UTC), over-limit is 429 with Retry-After and nothing charged.
+HOTBITS_BUCKET_CAP = 64.0
 HOTBITS_BUCKET_PATH = os.path.join(BASE_DIR, "hotbits_bucket.json")
 
 
