@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.1"
+__version__ = "1.14.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -137,16 +137,70 @@ FORGE_IDLE_SHUTDOWN_S = int(os.getenv("FORGE_IDLE_SHUTDOWN_S", "600"))
 # Paste the key here yourself; never in chat or the repo.
 HOTBITS_API_KEY = os.getenv("HOTBITS_API_KEY", "").strip()
 
-# Image negatives — per mode since v1.9.0 (locked 2026-12-09). Dream avoids
-# form and structure (formless, abstract, dreamy); sigil avoids the
-# formless (structure brought to energy, toward collapse). Forge only —
-# Cloudflare Flux takes no negative prompt.
-DREAM_NEGATIVE = ("distorted, deformed, text, watermark, signature, "
-                  "photorealistic, sharp focus, structure, grid, solid, form, "
-                  "geometric, symmetrical, rigid, hard edges, literal")
-SIGIL_NEGATIVE = ("distorted, deformed, blurry, formless, fluid, amorphous, "
-                  "vague, diffuse, chaotic, sketchy, text, watermark, "
-                  "signature, photorealistic")
+# Image prompt templates (v1.14.2): field-aware wording, editable live in
+# cybermancy/image_prompts.json — read fresh on every image, no restart
+# or update needed to tune them. {glyphs} and {prompt} are placeholders.
+# These are the built-in defaults, written to the file on first use and
+# used whenever the file is missing or invalid. Cloudflare derives from
+# the same positive text with "dreamlikeart" stripped; negatives are
+# Forge only (Flux takes no negative prompt).
+IMAGE_PROMPT_DEFAULTS = {
+    "dream_positive": ("{glyphs} {prompt}, dreamlikeart, awareness field, "
+                       "resonance waveforms collapsing into form, coherence "
+                       "and hue, density streams, alignment lattice "
+                       "dissolving, liminal, hypnagogic, subconscious, fluid"),
+    "dream_negative": ("distorted, deformed, text, watermark, signature, "
+                       "photorealistic, sharp focus, structure, grid, solid, "
+                       "geometric, symmetrical, rigid, hard edges, literal"),
+    "sigil_positive": ("{glyphs} collapse sigil, {prompt}, dreamlikeart, "
+                       "resonance geometry, alignment lattice, coherence "
+                       "lines converging to a single collapse point, "
+                       "monochrome white ink on black background, high "
+                       "contrast, vector art"),
+    "sigil_negative": ("distorted, deformed, blurry, formless, fluid, "
+                       "amorphous, vague, diffuse, chaotic, sketchy, text, "
+                       "watermark, signature, photorealistic"),
+}
+IMAGE_PROMPTS_PATH = os.path.join("cybermancy", "image_prompts.json")
+
+
+def load_image_prompts() -> Dict[str, str]:
+    """Current image prompt templates: the editable JSON file when it
+    exists and parses, built-in defaults otherwise. The file is created
+    with the defaults on first use so it can be edited in place."""
+    try:
+        with open(IMAGE_PROMPTS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        prompts = dict(IMAGE_PROMPT_DEFAULTS)
+        for key in prompts:
+            if isinstance(data.get(key), str) and data[key].strip():
+                prompts[key] = data[key]
+        return prompts
+    except FileNotFoundError:
+        try:
+            os.makedirs(os.path.dirname(IMAGE_PROMPTS_PATH), exist_ok=True)
+            with open(IMAGE_PROMPTS_PATH, "w", encoding="utf-8") as f:
+                json.dump(IMAGE_PROMPT_DEFAULTS, f, indent=2, ensure_ascii=False)
+            print(f"[Local SD] Wrote editable image prompts to "
+                  f"{IMAGE_PROMPTS_PATH}", flush=True)
+        except Exception as e:
+            print(f"[Local SD] Could not write {IMAGE_PROMPTS_PATH}: {e}",
+                  flush=True)
+        return dict(IMAGE_PROMPT_DEFAULTS)
+    except Exception as e:
+        print(f"[Local SD] {IMAGE_PROMPTS_PATH} unreadable ({e}) — "
+              f"using built-in prompt defaults.", flush=True)
+        return dict(IMAGE_PROMPT_DEFAULTS)
+
+
+def render_image_prompt(template: str, prompt: str, glyphs: str) -> str:
+    """Fill {glyphs}/{prompt} placeholders (plain replace, so braces in
+    user text are safe). A template without {prompt} gets the prompt
+    appended, so an edit can never silently drop the request."""
+    out = template.replace("{glyphs}", glyphs or "").replace("{prompt}", prompt)
+    if "{prompt}" not in template:
+        out = f"{out}, {prompt}"
+    return re.sub(r"\s+", " ", out).strip(" ,")
 
 # Both platforms: byte limit (not char limit — glyphs are multi-byte UTF-8)
 HARD_LIMIT = 1900
@@ -3328,19 +3382,13 @@ class CybermancyCore:
         """
         if not LOCAL_SD_ENABLED:
             return None
-        lead = f"{glyphs} " if glyphs else ""
-        if mode == "sigil":
-            full = (f"{lead}mystical sigil, {prompt}, dreamlikeart, geometric, "
-                    "precise, defined, crystalline, converging, symmetrical, "
-                    "monochrome white ink on black background, high contrast, "
-                    "vector art")
-        else:
-            full = (f"{lead}{prompt}, dreamlikeart, mystical, ethereal, oneiric, "
-                    "liminal, hypnagogic, abstract, surreal, subconscious, "
-                    "formless, fluid, dreamlike, cosmic")
+        prompts = load_image_prompts()
+        full = render_image_prompt(
+            prompts["sigil_positive" if mode == "sigil" else "dream_positive"],
+            prompt, glyphs)
         body = {
             "prompt": full[:2048],
-            "negative_prompt": SIGIL_NEGATIVE if mode == "sigil" else DREAM_NEGATIVE,
+            "negative_prompt": prompts["sigil_negative" if mode == "sigil" else "dream_negative"],
             "steps": 25,
             "width": 512,
             "height": 512,
@@ -3383,16 +3431,10 @@ class CybermancyCore:
         """
         if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
             return None
-        lead = f"{glyphs} " if glyphs else ""
-        if mode == "sigil":
-            full = (f"{lead}mystical sigil, {prompt}, geometric, precise, "
-                    "defined, crystalline, converging, symmetrical, "
-                    "monochrome white ink on black background, high contrast, "
-                    "vector art")
-        else:
-            full = (f"{lead}{prompt}, mystical, ethereal, oneiric, liminal, "
-                    "hypnagogic, abstract, surreal, subconscious, formless, "
-                    "fluid, dreamlike, cosmic")
+        prompts = load_image_prompts()
+        template = prompts["sigil_positive" if mode == "sigil" else "dream_positive"]
+        template = template.replace("dreamlikeart, ", "").replace(", dreamlikeart", "")
+        full = render_image_prompt(template, prompt, glyphs)
         url = (f"{CLOUDFLARE_API_BASE}/accounts/{CLOUDFLARE_ACCOUNT_ID}"
                f"/ai/run/@cf/black-forest-labs/flux-1-schnell")
         headers = {"Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
