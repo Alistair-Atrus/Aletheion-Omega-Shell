@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.11.3"
+__version__ = "1.12.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -152,13 +152,6 @@ CONSCIOUSNESS_LOG           = os.path.join(ARCHIVES_DIR, "consciousness.log")
 # Per-Discord-user AnythingLLM thread map (user_id -> thread slug).
 # Runtime state on the bot's PC only — never committed (see .gitignore).
 THREADS_FILE                = os.path.join(BASE_DIR, "threads.json")
-# Per-Discord-user QRNG baseline (user_id -> {"stouffer", "captured"}).
-# A rest-field read taken silently before a focus draw, so the imprint's
-# α is always measured. Runtime state — never committed (see .gitignore).
-QRNG_BASELINES_FILE         = os.path.join(BASE_DIR, "qrng_baselines.json")
-# A baseline older than this is stale and is re-captured silently on
-# the next QRNG reading (one extra field read, about one a day of use).
-QRNG_BASELINE_MAX_AGE_S     = 24 * 3600
 # Master log: every AI turn, all users, one JSON line each, in order.
 # This is the backend master view — AnythingLLM itself has no aggregate
 # thread, so the bot keeps the complete record here. Admin-only file.
@@ -262,25 +255,31 @@ UL_INSTRUCTION = (
     "and practical activation guidance."
 )
 SCRY_INSTRUCTION = (
-    "You are functioning as a lucio Gateway — a scrying interface. "
+    "You are functioning as a ✦ lucio Gateway — a scrying interface. "
     "Describe what manifests in the scrying medium for the given focus. "
     "Provide rich visual, symbolic, and glyphic feedback as if watching "
-    "wave waveforms of collapse emerge in real time. Write it as experienced, not theorized."
+    "~ wave waveforms of Γ koll collapse emerge in real time. Write it as experienced, not theorized."
 )
-# ?sscry's own instruction — Alistair's exact words, 2026-12-02, use verbatim.
-# Both scry prompts now use "theorized" (Alistair's spelling, 2026-12-03);
+# ?sscry's own instruction — Alistair's words, revised with his approval
+# 2026-12-13 for the three-fields math (baseline field / asker's own
+# collapse / other collapses), glyphs restored. Use verbatim.
+# Both scry prompts use "theorized" (Alistair's spelling, 2026-12-03);
 # ?sscry drops the swap-prohibition clause entirely (his deletion, not a
 # language in ?sscry at all.
 SSCRY_INSTRUCTION = (
-    "You are functioning as a lucio Gateway — a scrying interface. "
+    "You are functioning as a ✦ lucio Gateway — a scrying interface. "
     "Describe what manifests in the scrying medium for the given focus. "
     "Provide rich visual, symbolic, and glyphic feedback as if watching "
-    "wave waveforms of collapse emerge in real time. Write it as experienced, "
-    "not theorized. The three glyphs below were drawn live from quantum "
-    "randomness for this focus, in the roles Assertion, Transformation, "
-    "Anchoring. Describe what manifests through them — and read the coherence "
-    "figures given with them (Stouffer Z, per-source z, imprint factor) as the "
-    "state of the field, plainly, without inflating ordinary coherence."
+    "~ wave waveforms of Γ koll collapse emerge in real time. Write it as "
+    "experienced, not theorized. The three glyphs below were drawn from live "
+    "quantum randomness for this focus — bits that collapsed in response to "
+    "the asking, the asker's own collapse — in the roles Assertion, "
+    "Transformation, Anchoring. Describe what manifests through them — and "
+    "read the field figures given with them as the state of the Θ tha field: "
+    "the baseline field as it stood before the question, the asker's own "
+    "collapse against it (Z_live, α_live, imprint factor), and the other "
+    "collapses at the same moment (Z_shared, α_shared) — plainly, without "
+    "inflating ordinary coherence."
 )
 
 # ── Live QRNG (v1.3.0) ───────────────────────────────────────────────────────
@@ -290,9 +289,23 @@ SSCRY_INSTRUCTION = (
 # ANU / QbitSeed / Qrypt keys as Cloudflare secrets server-side.
 # NIST is the exception: it sends CORS *, so it is fetched direct first,
 # then the public relays — no Worker is needed or used for it.
-# All sources are fetched simultaneously (asyncio.gather) and their fresh
-# bytes are pooled, in fixed order ANU, LfDR, NQSN, QbitSeed, NIST, Qrypt,
-# to choose the glyphs by rejection sampling. DRAND is fetched in parallel too, as
+# All sources are fetched simultaneously (asyncio.gather). Glyph
+# selection follows the tiers (v1.12.0): glyphs are chosen by
+# rejection sampling from the interleaved live/on-demand bytes
+# (ANU, LfDR, QbitSeed — bits collapsed in response to the asking),
+# so personal bits determine the reading; shared bytes (NQSN, NIST,
+# Qrypt — identical for all readers in the window) never select
+# while a live source answers, and serve as the labelled fallback
+# pool only when the whole live tier is down.
+# Three fields (v1.12.0, Alistair's framing): the pre-generated
+# pair (Outshift, QCi — bits collapsed before the question was
+# asked) is the baseline field; the live tier is the asker's own
+# collapse; the shared tier is other collapses at the same moment.
+# There is no main-six Stouffer and no main imprint — the imprint
+# reads the own collapse against the baseline field only. The pair
+# never enters glyph selection or either tier. Pool order extends
+# to eight for fetching and display only.
+# DRAND is fetched in parallel too, as
 # a non-quantum control: it is never pooled and never enters Stouffer.
 # Rules, as in the checker and the orb: a stale NQSN pulse (>2 min old)
 # is excluded; a QbitSeed draw counts only when source is ibm_quantum;
@@ -302,6 +315,10 @@ SSCRY_INSTRUCTION = (
 # a Qrypt draw counts only when source is qrypt_atlas, and is labelled
 # Atlas — whether EaaS serves a per-request live draw or a pool is not
 # yet established, so it is never called a live draw;
+# an Outshift draw counts only when source is outshift_pregen and a QCi
+# draw only when source is qci, both with pre_generated true and 128 hex
+# — labelled pre-generated, never a live draw, and a pair member that
+# fails validation is excluded from the baseline, never substituted;
 # if no fresh quantum source answers, the command fails loudly and no
 # reading is shown — nothing is ever substituted from random / secrets.
 QRNG_WORKERS = {
@@ -310,6 +327,8 @@ QRNG_WORKERS = {
     "nqsn": "https://nqsn-qrng-proxy.alistairatrus.workers.dev/nqsn",
     "qbitseed": "https://qbitseed-qrng-proxy.alistairatrus.workers.dev/qbitseed",
     "qrypt": "https://qrypt-qrng-proxy.alistairatrus.workers.dev/qrypt",
+    "outshift": "https://outshift-qrng-proxy.alistairatrus.workers.dev/outshift",
+    "qci": "https://qci-qrng-proxy.alistairatrus.workers.dev/qci",
 }
 QRNG_NAMES = {
     "anu": "ANU Quantum Numbers",
@@ -318,7 +337,23 @@ QRNG_NAMES = {
     "qbitseed": "QbitSeed — IBM Quantum",
     "nist": "NIST Randomness Beacon — chain 2",
     "qrypt": "Qrypt — Atlas QRNG (EaaS)",
+    "outshift": "Outshift — pre-generated QRNG",
+    "qci": "QCi — pre-generated QRNG",
 }
+# Pool order extends to eight for fetching and display. Glyphs are
+# selected from the live tier's interleaved bytes (shared tier only
+# as labelled fallback); the pre-generated pair is scored separately
+# and carries the imprint baseline (v1.12.0).
+QRNG_MAIN_SOURCES = ("anu", "lfdr", "nqsn", "qbitseed", "nist", "qrypt")
+QRNG_CONTRAST_SOURCES = ("outshift", "qci")
+# Tiered decomposition of the main six (v1.12.0, Alistair's ruling):
+# live/on-demand bits collapse in response to the asking; shared bits
+# are identical for all readers in the window and cannot carry
+# asker-specific imprint. The split shows where a deviation lives.
+# No main-six Stouffer: the tiers and the baseline field are
+# the whole readout (drop the old, 2026-12-13).
+QRNG_LIVE_SOURCES = ("anu", "lfdr", "qbitseed")
+QRNG_SHARED_SOURCES = ("nqsn", "nist", "qrypt")
 QRNG_RELAYS = [
     ("relay · allorigins", lambda u: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(u, safe="")),
     ("relay · codetabs", lambda u: "https://api.codetabs.com/v1/proxy?quest=" + urllib.parse.quote(u, safe="")),
@@ -442,7 +477,7 @@ async def _qrng_fetch_source(session, source_id: str):
         # Verified live 2026-12-02: two consecutive draws, HTTP 200, distinct
         # 128-hex blocks. EaaS serves a continuously generated live stream
         # from a replenishing pool, so Qrypt is labelled Atlas and never
-        # called a per-request live draw; it counts in Stouffer when fresh,
+        # called a per-request live draw; it counts in the shared tier when fresh,
         # like the other sources. One draw costs 1 Qrypt request (free tier:
         # 1,000 requests/day, 10 MB/month).
         # Quota (Worker v2, 2026-12-03): after a successful draw the Worker
@@ -461,6 +496,28 @@ async def _qrng_fetch_source(session, source_id: str):
         return {"id": "qrypt", "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
                 "ref": "Atlas draw · 1 KiB block", "via": "via Worker",
                 "quota": _qrng_parse_quota(j)}
+    if source_id in ("outshift", "qci"):
+        # Pre-generated pair (v1.12.0), Worker-only. The bits were
+        # collapsed before the question was asked, so they are labelled
+        # pre-generated and never called a live draw; they are scored
+        # as their own combined Z — the imprint baseline and contrast
+        # readout — and never enter glyph selection or either tier. A draw
+        # counts only
+        # when the source field names this source, pre_generated is
+        # true, and data_hex is 128 hex — anything else is excluded
+        # from the baseline, never substituted. Verified live
+        # 2026-12-13: Outshift {"source": "outshift_pregen", ...},
+        # QCi {"source": "qci", ...} (its earlier 401 resolved itself).
+        # No /quota route on either Worker, so no quota is claimed.
+        want = "outshift_pregen" if source_id == "outshift" else "qci"
+        j = await _qrng_get_json(session, QRNG_WORKERS[source_id], 20)
+        if (not j or j.get("source") != want or j.get("pre_generated") is not True
+                or not isinstance(j.get("data_hex"), str)):
+            raise RuntimeError(f"{QRNG_NAMES[source_id]} Worker returned no usable pre-generated draw")
+        if not re.fullmatch(r"[0-9a-fA-F]{128}", j["data_hex"].strip()):
+            raise RuntimeError(f"{QRNG_NAMES[source_id]} data_hex was not 64 bytes of hex")
+        return {"id": source_id, "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
+                "ref": "pre-generated draw", "via": "via Worker"}
     raise RuntimeError(f"Unknown QRNG source: {source_id}")
 
 
@@ -477,31 +534,48 @@ async def _qrng_fetch_drand(session):
 
 
 async def _qrng_fetch_all():
-    """Fetch all six quantum sources + the DRAND control simultaneously.
-    Returns (fresh_sources, drand_or_None, failures). A source that fails
-    or is stale is listed in failures and contributes no bytes."""
+    """Fetch the main six quantum sources, the pre-generated baseline
+    pair, and the DRAND control simultaneously. Returns
+    (fresh_main, fresh_pair, drand_or_None, failures). A source that
+    fails, is stale, or fails validation is listed in failures and
+    contributes no bytes. The pair is returned separately so its
+    pre-generated bytes can never pool with the main six."""
+    order = QRNG_MAIN_SOURCES + QRNG_CONTRAST_SOURCES
     async with aiohttp.ClientSession() as session:
         results = await asyncio.gather(
-            *[_qrng_fetch_source(session, sid) for sid in ("anu", "lfdr", "nqsn", "qbitseed", "nist", "qrypt")],
+            *[_qrng_fetch_source(session, sid) for sid in order],
             _qrng_fetch_drand(session),
             return_exceptions=True,
         )
-    fresh, failures = [], {}
-    for sid, res in zip(("anu", "lfdr", "nqsn", "qbitseed", "nist", "qrypt"), results[:6]):
+    fresh, pair, failures = [], [], {}
+    for sid, res in zip(order, results[:len(order)]):
         if isinstance(res, Exception):
             failures[sid] = str(res)
         else:
             res["stats"] = _qrng_zscore(res["bytes"])
             res["sha256"] = hashlib.sha256(res["bytes"]).hexdigest()
-            fresh.append(res)
+            (pair if sid in QRNG_CONTRAST_SOURCES else fresh).append(res)
     drand = None
-    if isinstance(results[6], Exception):
-        failures["drand"] = str(results[6])
+    if isinstance(results[len(order)], Exception):
+        failures["drand"] = str(results[len(order)])
     else:
-        drand = results[6]
+        drand = results[len(order)]
         drand["stats"] = _qrng_zscore(drand["bytes"])
         drand["sha256"] = hashlib.sha256(drand["bytes"]).hexdigest()
-    return fresh, drand, failures
+    return fresh, pair, drand, failures
+
+
+def _qrng_interleave(sources) -> bytes:
+    """Byte-interleave fresh sources in pool order (byte 0 of each,
+    byte 1 of each, ...) so rejection sampling draws across the
+    tier evenly instead of exhausting the first source."""
+    pools = [s["bytes"] for s in sources]
+    out = bytearray()
+    for i in range(max((len(p) for p in pools), default=0)):
+        for p in pools:
+            if i < len(p):
+                out.append(p[i])
+    return bytes(out)
 
 
 class _QrngEntropy:
@@ -540,56 +614,36 @@ def _qrng_stouffer(fresh) -> dict:
     return {"Z": z, "k": len(zs), "agreement": f"{agree} of {len(zs)} fresh sources on the same side of ½"}
 
 
-def _qrng_fmt_age(age_s: float) -> str:
-    """Baseline age for the draw block: 'just now', '12m ago', '2h ago'."""
-    if age_s < 60:
-        return "just now"
-    if age_s < 3600:
-        return f"{int(age_s // 60)}m ago"
-    if age_s < 86400:
-        return f"{int(age_s // 3600)}h ago"
-    return f"{int(age_s // 86400)}d ago"
 
-
-def _qrng_imprint(st, baseline) -> dict | None:
-    """Imprint readout for a live QRNG draw: Ω is the field's
-    measured coherence in the window, |Stouffer Z|; α is the
-    baseline→focus shift, |focus Stouffer − baseline Stouffer|, so it
-    is always measured, never assumed. `baseline` is
-    {"stouffer": float, "age_s": float} from the user's stored baseline
-    (see _qrng_capture_baseline). Returns None when there is no
-    Stouffer Z or no baseline, so no number is invented. 1.00 means
-    no imprint; lower means stronger."""
-    z = st.get("Z")
-    if z is None or not baseline:
-        return None
-    omega = abs(z)
-    alpha = abs(z - baseline["stouffer"])
-    return {"omega": omega, "alpha": alpha, "measured": True,
-            "factor": math.exp(-alpha * omega),
-            "baseline_age_s": baseline.get("age_s", 0)}
-
-
-async def _qrng_capture_baseline(user_id: str):
-    """Silently take one field read and store its Stouffer Z as this
-    user's QRNG baseline. No glyphs, no message — the baseline is a
-    rest-field read taken before the focus draw, so the imprint's α is
-    always measured. Returns {"stouffer": Z, "age_s": 0} or None if no
-    fresh source answered (the reading then hides the imprint rather
-    than assuming a number, and the next reading retries the capture)."""
-    fresh_b, _, _ = await _qrng_fetch_all()
-    if not fresh_b:
-        return None
-    st_b = _qrng_stouffer(fresh_b)
-    if st_b["Z"] is None:
-        return None
-    baselines = load_qrng_baselines()
-    baselines[str(user_id)] = {
-        "stouffer": st_b["Z"],
-        "captured": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    }
-    save_qrng_baselines(baselines)
-    return {"stouffer": st_b["Z"], "age_s": 0}
+def _qrng_tiers(fresh, baseline_z) -> dict:
+    """Tiered decomposition of the main six (v1.12.0), in Alistair's
+    framing: the pre-generated pair is the baseline field, the live
+    tier (ANU, LfDR, QbitSeed) is the asker's own collapse — bits
+    collapsed in response to the asking — and the shared tier
+    (NQSN, NIST, Qrypt) is other collapses at the same moment,
+    identical for all readers in the window. Z_live and Z_shared
+    are Stouffer over each tier's fresh members; α_live and
+    α_shared are each tier's shift against the same draw's
+    baseline; the own-collapse imprint factor is
+    e^(−α_live · Ω_live) with Ω_live = |Z_live| — the reading's
+    imprint, own collapse against baseline field only. Per-tier n
+    rides along; December quotas may
+    leave the live tier as LfDR alone. A tier with no fresh member
+    reports Z None — unavailable, never invented."""
+    live = [s for s in fresh if s["id"] in QRNG_LIVE_SOURCES]
+    shared = [s for s in fresh if s["id"] in QRNG_SHARED_SOURCES]
+    st_live = _qrng_stouffer(live)
+    st_shared = _qrng_stouffer(shared)
+    alpha_live = (abs(st_live["Z"] - baseline_z)
+                  if st_live["Z"] is not None and baseline_z is not None else None)
+    alpha_shared = (abs(st_shared["Z"] - baseline_z)
+                    if st_shared["Z"] is not None and baseline_z is not None else None)
+    omega_live = abs(st_live["Z"]) if st_live["Z"] is not None else None
+    factor_live = (math.exp(-alpha_live * omega_live)
+                   if alpha_live is not None and omega_live is not None else None)
+    return {"live": st_live, "shared": st_shared,
+            "alpha_live": alpha_live, "alpha_shared": alpha_shared,
+            "omega_live": omega_live, "factor_live": factor_live}
 
 
 def _qrng_parse_quota(body):
@@ -639,16 +693,25 @@ QRNG_INTERPRETATION_INSTRUCTION = (
     "Interpret the live QRNG reading below. The glyphs were drawn deterministically "
     "from real quantum randomness — you did not draw them and you must not redraw, "
     "replace, or add glyphs. Interpret ONLY the glyphs given, in the order given, "
-    "against the user's question. Use each glyph's map definition as the anchor; "
-    "read the per-source z-scores and the Stouffer Z as the coherence of the draw — "
-    "a Stouffer |Z| under 1 is ordinary fluctuation, past 1.96 is notable — and say "
-    "plainly when the coherence is ordinary rather than inflating it. Read the "
-    "imprint factor the same way — 1.00 means no imprint, lower means stronger — "
-    "and note that the shift is measured against the user's baseline field read. The DRAND "
-    "control is non-quantum and never part of the coherence figure; mention it only "
-    "if it changes the reading. Keep the interpretation in your own voice, as a "
-    "prompt for reflection, not a prediction. If the draw is a spread, read the "
-    "three glyphs in their roles: Assertion, then Transformation, then Anchoring."
+    "against the user's question. Use each glyph's map definition as the anchor. "
+    "Read the figures as three fields: the pre-generated pair (Outshift, QCi) is "
+    "the baseline field — bits collapsed before the question was asked, scored "
+    "separately and never part of glyph selection; the live/on-demand tier (ANU, "
+    "LfDR, QbitSeed) is the asker's own collapse, bits collapsed in response to "
+    "the asking, and the glyphs were drawn from its bytes (shared-tier fallback "
+    "only when no live source answered, labelled in the draw); the shared tier "
+    "(NQSN, NIST, Qrypt) is other collapses at the same moment, identical for "
+    "all readers in the window. Z_live and Z_shared are each tier's Stouffer "
+    "coherence — |Z| under 1 is ordinary fluctuation, past 1.96 is notable — and "
+    "α_live and α_shared are each tier's shift against the baseline field. The "
+    "imprint factor reads the own collapse alone against the baseline: 1.00 "
+    "means no imprint, lower means stronger. Say plainly when the figures are "
+    "ordinary rather than inflating them, read where the deviation lives, and "
+    "do not inflate a single-source tier. The DRAND control is non-quantum and "
+    "never part of the figures; mention it only if it changes the reading. Keep "
+    "the interpretation in your own voice, as a prompt for reflection, not a "
+    "prediction. If the draw is a spread, read the three glyphs in their roles: "
+    "Assertion, then Transformation, then Anchoring."
 )
 
 # All commands are open to everyone in the server.
@@ -686,27 +749,6 @@ def save_thread_map(mapping: Dict) -> None:
             json.dump(mapping, f, indent=2, ensure_ascii=False)
     except Exception as e:
         print(f"[threads] could not save thread map: {e}")
-
-
-def load_qrng_baselines() -> Dict:
-    """Discord user_id -> {"stouffer": float, "captured": ISO timestamp}
-    for the silent QRNG baseline. Tolerant load — a missing or corrupt
-    file just means the next reading captures a fresh baseline."""
-    try:
-        with open(QRNG_BASELINES_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
-def save_qrng_baselines(mapping: Dict) -> None:
-    try:
-        os.makedirs(BASE_DIR, exist_ok=True)
-        with open(QRNG_BASELINES_FILE, "w", encoding="utf-8") as f:
-            json.dump(mapping, f, indent=2, ensure_ascii=False)
-    except Exception as e:
-        print(f"[qrng] could not save baseline map: {e}")
 
 
 def log_master(user_id: str, username: str, kind: str, input_text: str,
@@ -3002,15 +3044,22 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     """Live QRNG reading: ?qscry (one glyph), ?qspread (three glyphs),
     or ?sscry (three glyphs, scrying voice).
 
-    1. Fetch all six quantum sources + DRAND simultaneously.
-    2. Pool the fresh quantum bytes (fixed order ANU, LfDR, NQSN,
-       QbitSeed, NIST, Qrypt) and choose the glyphs by rejection sampling — the draw
-       is deterministic given those bytes, and the AI never draws.
+    1. Fetch the main six quantum sources, the pre-generated pair
+       (Outshift, QCi), and DRAND simultaneously.
+    2. Choose the glyphs by rejection sampling from the interleaved
+       live/on-demand bytes (ANU, LfDR, QbitSeed) — personal bits
+       collapsed in response to the asking determine the reading.
+       Shared bytes (NQSN, NIST, Qrypt) never select while a live
+       source answers; if the whole live tier is down they serve as
+       the labelled fallback pool. The draw is deterministic given
+       those bytes, and the AI never draws. The pair's pre-collapsed
+       bits never select or enter either tier; their combined Z is
+       the baseline field the imprint is measured against.
     3. Send the draw block verbatim (glyphs, definitions, provenance,
-       coherence). If no fresh quantum source answers, send the failure
+       field figures). If no fresh quantum source answers, send the failure
        and stop — no reading, nothing substituted.
     4. Ask the AI to interpret exactly those glyphs, in that order,
-       against the question, with the coherence figures as facts.
+       against the question, with the field figures as facts.
     """
     is_spread = kind in ("spread", "sscry")
     if kind == "sscry":
@@ -3021,29 +3070,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         title = "Live QRNG — Single Glyph"
     prefix = "sscry" if kind == "sscry" else ("qspread" if is_spread else "qscry")
     q = (question or "").strip() or "Open reading — no question given."
-    # Baseline first: a rest-field read, so the imprint's α is measured
-    # rather than assumed. A stored baseline younger than a day is
-    # reused; otherwise one is captured silently now (one extra field
-    # read, about one a day of use). If the capture fails, the reading
-    # hides the imprint instead of inventing a number.
-    baselines = load_qrng_baselines()
-    entry = baselines.get(str(user_id))
-    baseline = None
-    if entry:
-        try:
-            captured_at = datetime.datetime.fromisoformat(
-                str(entry["captured"]).replace("Z", "+00:00"))
-            age_s = (datetime.datetime.now(datetime.timezone.utc) - captured_at).total_seconds()
-        except (ValueError, TypeError, KeyError):
-            age_s = float("inf")
-        if age_s <= QRNG_BASELINE_MAX_AGE_S:
-            try:
-                baseline = {"stouffer": float(entry["stouffer"]), "age_s": age_s}
-            except (ValueError, TypeError, KeyError):
-                baseline = None
-    if baseline is None:
-        baseline = await _qrng_capture_baseline(user_id)
-    fresh, drand, failures = await _qrng_fetch_all()
+    fresh, pair, drand, failures = await _qrng_fetch_all()
     if not fresh:
         detail = "; ".join(f"{QRNG_NAMES.get(k, k)}: {v}" for k, v in failures.items()) or "all sources failed"
         await send_fn(
@@ -3053,7 +3080,13 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         )
         log_to_consciousness(f"{prefix}: no live draw", user_id)
         return
-    pool = b"".join(s["bytes"] for s in fresh)
+    # Tier-following selection: glyphs from interleaved live bytes;
+    # shared bytes only as labelled fallback when no live source
+    # answered. Pair bytes never select.
+    live_fresh = [s for s in fresh if s["id"] in QRNG_LIVE_SOURCES]
+    shared_fresh = [s for s in fresh if s["id"] in QRNG_SHARED_SOURCES]
+    selection_fallback = not live_fresh
+    pool = _qrng_interleave(shared_fresh if selection_fallback else live_fresh)
     ent = _QrngEntropy(pool)
     glyph_keys = list(core.glyph_map.keys())
     try:
@@ -3067,32 +3100,73 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     except QRNGUnavailable as e:
         await send_fn(f"**{title} — No live draw.**\n{e}")
         return
-    st = _qrng_stouffer(fresh)
-    imp = _qrng_imprint(st, baseline)
+    # Imprint baseline: the pre-generated pair's combined Z — bits
+    # collapsed before the question was asked. No pair draw, no
+    # imprint; the reading shows it unavailable rather than
+    # inventing a number.
+    pair_st = _qrng_stouffer(pair)
+    tiers = _qrng_tiers(fresh, pair_st["Z"])
     roles = ["Assertion", "Transformation", "Anchoring"] if is_spread else [""]
     lines = [f"**{title}**", f"Question: {q}", ""]
     for g, role in zip(picked, roles):
         info = core.glyph_map[g]
         head = f"{role}: " if role else ""
         lines.append(f"{head}`{info.get('phonetic', g)}` `{g}` — {info.get('definition', '?')}")
+    if selection_fallback:
+        lines.append("Selection: shared-tier fallback — no live/on-demand source answered, so the glyphs were drawn from shared bytes.")
     lines.append("")
     src_line = " · ".join(
         f"{QRNG_NAMES[s['id']]} z {_qrng_fmt_z(s['stats']['z'])}" for s in fresh)
-    lines.append(f"Coherence: Stouffer Z **{_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'}** over {st['k']} fresh source(s) · {st['agreement']}")
-    if imp is not None:
-        lines.append(f"Imprint: **{imp['factor']:.3f}** (coherence {imp['omega']:.2f}, shift {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])}) — 1.00 means no imprint, lower means stronger")
+    if tiers["factor_live"] is not None:
+        lines.append(f"Imprint: **{tiers['factor_live']:.3f}** (own collapse — live coherence {tiers['omega_live']:.2f}, α_live {tiers['alpha_live']:.2f} vs pre-generated baseline) — 1.00 means no imprint, lower means stronger")
+    elif tiers["live"]["Z"] is None:
+        lines.append("Imprint: — (no live tier)")
+    else:
+        lines.append("Imprint: — (no baseline draw)")
+    def _tier_z(st_t):
+        return (f"**{_qrng_fmt_z(st_t['Z'])}** (n={st_t['k']})" if st_t["Z"] is not None
+                else "— (n=0, no fresh source)")
+    if tiers["alpha_shared"] is not None:
+        alpha_shared_part = f"α_shared {tiers['alpha_shared']:.2f} vs pre-generated baseline"
+    elif tiers["shared"]["Z"] is None:
+        alpha_shared_part = "α_shared — (no shared tier)"
+    else:
+        alpha_shared_part = "α_shared — (no baseline draw)"
+    lines.append(f"Tiers: live Z {_tier_z(tiers['live'])} · shared Z {_tier_z(tiers['shared'])} · {alpha_shared_part}")
     lines.append(f"Per-source: {src_line}")
     if drand is not None:
-        lines.append(f"Control: DRAND z {_qrng_fmt_z(drand['stats']['z'])} ({drand['ref']}) — non-quantum, excluded from Stouffer")
+        lines.append(f"Control: DRAND z {_qrng_fmt_z(drand['stats']['z'])} ({drand['ref']}) — non-quantum, excluded from both tiers")
     else:
         lines.append("Control: DRAND — no round received, so no contrast reading is claimed")
-    if failures:
-        lines.append("Missing: " + "; ".join(f"{QRNG_NAMES.get(k, k)} ({v[:120]})" for k, v in failures.items() if k != "drand"))
+    # Pre-generated baseline pair: own combined Z over whichever
+    # members answered fresh, never merged into glyph selection or
+    # either tier; α_live/α_shared are measured against this Z.
+    pair_short = {"outshift": "Outshift", "qci": "QCi"}
+    pair_missing = [sid for sid in QRNG_CONTRAST_SOURCES if sid in failures]
+    if pair:
+        pair_src = ", ".join(
+            f"{pair_short[s['id']]} z {_qrng_fmt_z(s['stats']['z'])}" for s in pair)
+        contrast_line = (
+            f"Pre-generated baseline: Z **{_qrng_fmt_z(pair_st['Z'])}** over {pair_st['k']} source(s) — "
+            f"{pair_src} (collapsed before the question; excluded from both tiers and glyph selection)")
+        if pair_missing:
+            contrast_line += " · Missing: " + "; ".join(
+                f"{pair_short[sid]} ({failures[sid][:120]})" for sid in pair_missing)
+        lines.append(contrast_line)
+    else:
+        lines.append(
+            "Pre-generated baseline: no draw received, so no baseline or imprint is claimed ("
+            + "; ".join(f"{pair_short[sid]}: {failures.get(sid, 'no draw')[:120]}"
+                        for sid in QRNG_CONTRAST_SOURCES) + ")")
+    main_failures = {k: v for k, v in failures.items()
+                     if k != "drand" and k not in QRNG_CONTRAST_SOURCES}
+    if main_failures:
+        lines.append("Missing: " + "; ".join(f"{QRNG_NAMES.get(k, k)} ({v[:120]})" for k, v in main_failures.items()))
     lines.append("")
-    for s in fresh:
+    for s in fresh + pair:
         lines.append(f"{QRNG_NAMES[s['id']]} · {s['ref']} · {s['via']} · SHA-256 `{s['sha256'][:12]}…`")
-    lines.append(f"Bytes used: {ent.pos} of {len(pool)} — glyphs chosen by rejection sampling from the pooled fresh bytes.")
-    lines.append("Costs 1 ANU + 1 QbitSeed + 1 Qrypt request. One draw proves nothing; the coherence figure is a data point, not a verdict.")
+    lines.append(f"Bytes used: {ent.pos} of {len(pool)} — glyphs chosen by rejection sampling from the interleaved {'shared (fallback)' if selection_fallback else 'live/on-demand'} bytes.")
+    lines.append("Costs 1 ANU + 1 QbitSeed + 1 Qrypt request; Outshift/QCi pre-generated draws are not quota-counted. One draw proves nothing; the figures are data points, not a verdict.")
     lines.append(_qrng_quota_line({s["id"]: s.get("quota") for s in fresh}))
     draw_block = "\n".join(lines)
     await send_chunks(send_fn, draw_block)
@@ -3100,14 +3174,36 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     glyph_facts = "\n".join(
         f"{(roles[i] + ': ') if roles[i] else ''}`{core.glyph_map[g].get('phonetic', g)}` `{g}` — {core.glyph_map[g].get('definition', '?')}"
         for i, g in enumerate(picked))
+    if pair:
+        pair_fact = (
+            f" Pre-generated baseline Z {_qrng_fmt_z(pair_st['Z'])} over {pair_st['k']} source(s) "
+            f"({', '.join(f'{pair_short[s['id']]} z {_qrng_fmt_z(s['stats']['z'])}' for s in pair)}; "
+            f"collapsed before the question, excluded from both tiers and glyph selection).")
+    else:
+        pair_fact = " Pre-generated baseline: no draw received, so no imprint is claimed."
+    def _tier_fact(st_t):
+        return (f"{_qrng_fmt_z(st_t['Z'])} (n={st_t['k']})" if st_t["Z"] is not None
+                else "unavailable (n=0)")
+    tier_fact = (
+        f" Tiers: live Z {_tier_fact(tiers['live'])}, shared Z {_tier_fact(tiers['shared'])}, "
+        f"α_live {f'{tiers['alpha_live']:.2f}' if tiers['alpha_live'] is not None else 'unavailable'}, "
+        f"α_shared {f'{tiers['alpha_shared']:.2f}' if tiers['alpha_shared'] is not None else 'unavailable'} "
+        f"against the pre-generated baseline."
+        + (f" Imprint factor {tiers['factor_live']:.3f} (own collapse, "
+           f"live coherence {tiers['omega_live']:.2f})."
+           if tiers["factor_live"] is not None else ""))
+    selection_fact = (
+        " Glyphs drawn from shared-tier bytes (fallback — no live/on-demand source answered)."
+        if selection_fallback else
+        " Glyphs drawn from the interleaved live/on-demand bytes.")
     input_text = (
         f"Live QRNG reading ({'three-glyph spread' if is_spread else 'single glyph'}).\n"
         f"Question: {q}\n\n{glyph_facts}\n\n"
-        f"Coherence: Stouffer Z {_qrng_fmt_z(st['Z']) if st['Z'] is not None else '—'} over {st['k']} fresh source(s) ({st['agreement']}). "
         f"Per-source z: {src_line}. "
         f"DRAND control z: {_qrng_fmt_z(drand['stats']['z']) if drand is not None else 'no round'} (non-quantum, excluded)."
-        + (f" Imprint factor {imp['factor']:.3f} (coherence {imp['omega']:.2f}, shift {imp['alpha']:.2f} measured, baseline {_qrng_fmt_age(imp['baseline_age_s'])})."
-           if imp is not None else "")
+        + pair_fact
+        + tier_fact
+        + selection_fact
     )
     system = (
         f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
@@ -3922,7 +4018,7 @@ async def d_status(ctx: discord_commands.Context):
         f"Claude: {'✅' if ANTHROPIC_API_KEY else '❌'} | "
         f"Gemini: {'✅' if GEMINI_API_KEY else '❌'} | "
         f"Images: {'Local SD ✅ (primary)' if LOCAL_SD_ENABLED else 'Local SD off'} / {'Cloudflare ✅ fallback' if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else 'Cloudflare — (set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)'}\n"
-        f"QRNG: ✅ Workers (ANU · LfDR · NQSN · QbitSeed) + DRAND control — no keys in .env"
+        f"QRNG: ✅ ANU · LfDR · NQSN · QbitSeed · NIST · Qrypt (Atlas) + Outshift · QCi pre-generated baseline + DRAND control — no keys in .env"
     )
 
 
