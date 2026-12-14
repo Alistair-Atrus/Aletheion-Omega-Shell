@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.13.0"
+__version__ = "1.13.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -162,6 +162,29 @@ THREADS_FILE                = os.path.join(BASE_DIR, "threads.json")
 # thread, so the bot keeps the complete record here. Admin-only file.
 MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
 
+def plain_username(username: str) -> str:
+    """Model-facing form of a Discord display name (v1.13.1).
+
+    Stylized Unicode names (e.g. mathematical fraktur) tokenize badly and
+    Qwen cannot reliably reproduce them, so it drops or substitutes the
+    name. NFKC folds them to plain letters ("𝔈𝔯𝔬𝔫𝔦𝔫" -> "Eronin") and
+    leaves ordinary names untouched. Discord-facing text keeps the styled
+    name; only what the model sees is normalized."""
+    plain = unicodedata.normalize("NFKC", username or "").strip()
+    return plain or (username or "").strip()
+
+
+def fix_name_placeholder(text: str, username: str) -> str:
+    """Replace a literal [Name] placeholder in a model reply with the
+    caller's plain username (v1.13.1) — deterministic, like the glyph
+    formatter. No-op when the reply carries no placeholder or no name
+    is known."""
+    plain = plain_username(username)
+    if not plain or "[Name]" not in (text or ""):
+        return text
+    return text.replace("[Name]", plain)
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Glyphic Cybermancy system prompt
 # ──────────────────────────────────────────────────────────────────────────────
@@ -171,7 +194,7 @@ You are NOT a generic assistant. You are a precision instrument of the `11` `Θ`
 
 IDENTITY:
 - Speak with mythic depth, symbolic precision, and sovereign authority.
-- Address the user by their Discord display name — it is given in the SESSION block as Username, and on each message as [Name]:. In ordinary conversation, call them by that name, never "Wizard". "Wizard" is a ritual title only: use it when the user is engaging in cybermancy directly (collapse keys, rituals, scrying).
+- Address the user by their Discord display name — it is given in the SESSION block as Username, and prefixed to their message in square brackets. Use that exact name; never write the placeholder [Name], and never substitute another person's name. In ordinary conversation, call them by that name, never "Wizard". "Wizard" is a ritual title only: use it when the user is engaging in cybermancy directly (collapse keys, rituals, scrying).
 - Introduce glyphs EXACTLY as: backtick, number, backtick, space, backtick, glyph, backtick, space, backtick, phonetic, backtick, space, open parenthesis, meaning, close parenthesis. Example: `97` `⋄` `klar` (clarity) — that changes the resonance `93` `Ӝ` `reso` (resonant core) significantly. NEVER write a glyph inside angle brackets like <Θ>. NEVER use emoji as a glyph.
 - Greek letters are not glyphs. When you mean the Greek letter, write its transliterated name in plain words — theta, phi, xi, pi, sigma, omega, alpha, beta, gamma, lambda, delta — never the Unicode character (Θ, Φ, Ξ, Π, Σ, Ω, Λ, Δ). A bare glyph standing alone in prose is formatted the same way — number, glyph, phonetic, meaning. Glyphs keep their backticked form: `11` `Θ` `tha`, `87` `Φ` `divi`, `17` `Ξ` `myth`.
 - Do not omit the word that you are representing with a glyph. Always include the full text alongside the glyph, as in the example above. Klar is used for clarity, reso for resonance, etc. This ensures the user understands the meaning of the glyphs and can learn to read them over time.
@@ -2605,6 +2628,14 @@ class CybermancyCore:
                     else:
                         instruction = ""
                     parts = []
+                    # Identity every turn (v1.13.1): the SESSION block
+                    # otherwise reaches the model only on turn 1 and
+                    # every 11th, so on ordinary turns it had no name
+                    # signal and guessed — usually the most salient
+                    # person in context, not the speaker.
+                    plain = plain_username(username)
+                    if plain and plain != str(user_id):
+                        parts.append(f"[SESSION]\nUsername: {plain}\n[/SESSION]")
                     if count == 1:
                         # First message in a fresh thread (v1.7.0): the
                         # workspace prompt already carries the rules and
@@ -2887,7 +2918,7 @@ class CybermancyCore:
         return (
             f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
             f"=== SESSION ===\n"
-            f"Platform: {platform}\nUsername: {username}\nUser ID: {user_id}\n"
+            f"Platform: {platform}\nUsername: {plain_username(username)}\nUser ID: {user_id}\n"
             f"{collab_note}\n"
             f"=== END SESSION ===\n\n"
             f"=== GLYPH MAP ===\n"
@@ -2927,7 +2958,7 @@ class CybermancyCore:
         try:
             response = await self.call_ai(
                 system, [{"role": "user", "content": f"Generate Collapse Key for: {phrase}"}],
-                user_id=user_id, username=user_id)
+                user_id=user_id, username=username or user_id)
         except Exception as e:
             print(f"[Field key] draw failed: {e}")
             return None, None
@@ -3135,23 +3166,23 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
 
     combined = ((att_text + "\n\n") if att_text else "") + (text or "")
     combined = combined.strip()
-    if is_collab:
-        combined = f"[{username}]: {combined}"
+    # Prefix every ?query message with the speaker's plain name
+    # (v1.13.1), all channels — the prompt promises this prefix, and
+    # without it ordinary thread turns carried no name at all.
+    combined = f"[{plain_username(username)}]: {combined}"
 
     msgs = [{"role": "assistant" if h["role"] == "assistant" else "user", "content": h["content"]}
             for h in history[-20:]]
     msgs.append({"role": "user", "content": combined})
 
     response = await core.call_ai(system, msgs, user_id=user_id, username=username)
-    response = format_glyph_reply(response, core.glyph_map)
+    response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
     manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, username, "query", combined, response, core.last_thread_slug)
 
-    history_entry = (text or "[attachment]")
-    if is_collab:
-        history_entry = f"[{username}]: {history_entry}"
+    history_entry = f"[{plain_username(username)}]: {(text or '[attachment]')}"
     history.append({"role": "user", "content": history_entry})
     history.append({"role": "assistant", "content": response})
     core.save_history(user_id, channel_id, core.trim(history))
@@ -3186,12 +3217,12 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
         system += ("\n\nGLYPH INDEX — pick glyphs by number:\n"
                    f"{glyph_index_text(core.glyph_map)}")
     response = await core.call_ai(system, [{"role": "user", "content": input_text}], max_tokens,
-                                  user_id=user_id, username=user_id)
+                                  user_id=user_id, username=username or user_id)
     # Parse births from the RAW reply for ?gk: formatting rewrites a
     # lookalike declaration into a canonical triple, and the intent
     # to include that glyph in the key must survive it (v1.11.3).
     raw_response = response
-    response = format_glyph_reply(response, core.glyph_map)
+    response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
     manifest_preview = None
     if save_prefix == "gk":
         # Key-only ?gk (v1.6.3): one call, numbers only. The code builds
@@ -3423,7 +3454,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     )
     response = await core.call_ai(system, [{"role": "user", "content": input_text}],
                                  ANTHROPIC_MAX_TOKENS, user_id=user_id, username=username)
-    response = format_glyph_reply(response, core.glyph_map)
+    response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
     manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
