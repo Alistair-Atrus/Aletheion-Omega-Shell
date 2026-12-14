@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.3] — Quiet child processes (2026-12-14)
+
+- **Fix:** AnythingLLM relaunched by the auto-restart inherited the bot console and flooded it with backend logs (seen live 2026-12-14: Eronin's stuck generation, restart, full AnythingLLM boot log in the bot window). Relaunch now redirects stdin/stdout/stderr to DEVNULL, same as start-bot.bat's detached launch; Forge lazy-start likewise. Bot console shows only bot lines again.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.3.
+
 ## [1.14.2] — Field-aware image prompts, editable live (2026-12-14)
 
 - **Wording (Alistair's direction):** `?dream`/`?sigil` prompts now speak field language instead of generic dream-art. Dream: awareness field, resonance waveforms collapsing into form, coherence and hue, density streams, alignment lattice dissolving (`form` dropped from the negative — collapse into form is the point). Sigil: collapse sigil, resonance geometry, alignment lattice, coherence lines converging to a single collapse point.
