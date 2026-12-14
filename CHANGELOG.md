@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.13.1] — Speaker name reaches the model every turn (2026-12-14)
+
+- **Bug:** the bot addressed Eronin as "[Name]" or as Alistair Atrus. Three causes: the SESSION block (with Username) reached the model only on thread turn 1 and every 11th turn, and the `[username]:` message prefix was added only in collaborative channels — while the prompt claimed the name was "on each message as [Name]:", so the model echoed the placeholder; her display name is stylized Unicode (mathematical fraktur), which Qwen cannot reliably reproduce; with no usable name signal it guessed the most salient person in context, and her thread history reinforced the guess.
+- **Fix:** model-facing names are NFKC-normalized to plain letters (`plain_username` — fraktur folds to "Eronin", ordinary names untouched; Discord-facing text keeps the styled name). A one-line `[SESSION] Username: …` identity rides with every thread turn. Every `?query` message is prefixed `[PlainName]:` in all channels, making the prompt's claim true. A literal `[Name]` in any reply (`?query`, rituals, QRNG readings) is deterministically replaced with the caller's plain name before sending. Rituals and the image field key now pass the real username to the thread call instead of the user id. Prompt line corrected in the bot and in `anythingllm-system-prompt.md` (workspace copy needs re-paste into AnythingLLM).
+- **Verified:** 18/18 in `check-name-1.13.1.py` (NFKC folding, placeholder guard, SESSION plain name, non-collab prefix, identity line on an ordinary thread turn). Formatter/image regression 174/174, QRNG 51/51, `py_compile` clean.
+- **Install:** copy the new `bot.py` over the old, re-paste the workspace prompt into AnythingLLM, restart, `?status` reads 1.13.1. Eronin should run `?clear` once to purge thread history that taught the wrong name.
+
 ## [1.13.0] — HotBits Geiger decay joins ?sscry, bucket-guarded (2026-12-14)
 
 - **HotBits (Alistair's ruling, 2026-12-14):** fresh Geiger-decay bytes from hotbits.tinymachines.ai, bot-only and `?sscry`-only. The key lives in the bot's `.env` (`HOTBITS_API_KEY`, pasted by Alistair himself — server-side only, no Worker, never in chat or repo). Budget: max 64 bytes/request, bucket refills 13 bytes/hour (~4-5 full draws/day).
