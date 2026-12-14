@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.2"
+__version__ = "1.14.3"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -318,7 +318,8 @@ async def restart_anythingllm(reason: str) -> bool:
             [ANYTHINGLLM_EXE],
             creationflags=subprocess.DETACHED_PROCESS
             | subprocess.CREATE_NEW_PROCESS_GROUP,
-            close_fds=True)
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True)
         print("[AI] AnythingLLM relaunched — waiting for /api/ping…", flush=True)
         deadline = time.monotonic() + 180
         async with aiohttp.ClientSession() as session:
@@ -3313,7 +3314,9 @@ class CybermancyCore:
                 subprocess.Popen(
                     ["cmd", "/c", bat], cwd=FORGE_DIR,
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-                    startupinfo=startup, close_fds=True)
+                    startupinfo=startup, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    close_fds=True)
             except Exception as e:
                 print(f"[Local SD] Forge auto-start failed: {e}", flush=True)
                 return False
