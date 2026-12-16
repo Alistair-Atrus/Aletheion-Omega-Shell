@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.8] — 5-minute AI timeout (2026-12-15)
+
+- Generation timeout raised **180s → 300s** (Alistair): a turn now gets 5 minutes before the bot declares it stuck and auto-restarts AnythingLLM — cold-start turns after a restart were crossing 3 minutes. Timeout reply updated to say 5 minutes; the `/api/ping` wait after relaunch stays 180s.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.8.
+
 ## [1.14.7] — Image reply length guard (2026-12-15)
 
 - **Bug (seen live):** `?dream` raised `HTTPException 400 (50035): content must be 4000 or fewer in length` — the image generated but Discord rejected the reply, because the handler sent prompt + drawn key as one message with no length guard. A long prompt or an over-long key (many glyphs, long phonetic line) crosses Discord's 4000-char cap.
