@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.8"
+__version__ = "1.14.9"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2585,6 +2585,13 @@ class CybermancyCore:
         print(f"[Glyphs] TIP: drop your full map as {GLYPH_MAP_PATH}, then ?reload")
 
     def save_glyph_map(self):
+        # Number = file position, written explicitly as a "number"
+        # field per entry (v1.14.9, Alistair: easier to find glyphs by
+        # hand). Renumbered on every save so ?glyph_add/?glyph_remove
+        # can never leave the field stale; position stays the truth.
+        for i, v in enumerate(self.glyph_map.values(), start=1):
+            if isinstance(v, dict):
+                v["number"] = i
         os.makedirs(os.path.dirname(GLYPH_MAP_PATH), exist_ok=True)
         with open(GLYPH_MAP_PATH, "w", encoding="utf-8") as f:
             json.dump(self.glyph_map, f, indent=2, ensure_ascii=False)
@@ -4010,7 +4017,9 @@ async def d_map(ctx: discord_commands.Context, *, search: str = ""):
     gm = _d_core().glyph_map
     if not gm:
         return await ctx.send("No glyphs loaded.")
-    items = sorted(gm.items())
+    # Map order IS the numbering (position in glyph_map.json); never
+    # sort — alphabetical order destroys the numbers (2026-12-15).
+    items = list(enumerate(gm.items(), start=1))
     total, per_page = len(items), 20
     pages = (total + per_page - 1) // per_page
     page, is_page = 1, True
@@ -4022,21 +4031,22 @@ async def d_map(ctx: discord_commands.Context, *, search: str = ""):
     if is_page:
         page = max(1, min(page, pages))
         start = (page - 1) * per_page
-        lines = [f"`{v.get('phonetic','?')}` `{g}` - {v.get('definition','')}"
-                 for g, v in items[start:start + per_page]]
+        lines = [f"`{n}` `{g}` `{v.get('phonetic','?')}` - {v.get('definition','')}"
+                 for n, (g, v) in items[start:start + per_page]]
         msg = f"**Glyphs p{page}/{pages}** ({start+1}-{min(start+per_page,total)} of {total})\n\n" + "\n".join(lines)
         await send_chunks(ctx.send, msg)
     else:
         if search in gm:
             e = gm[search]
-            await ctx.send(f"`{e.get('phonetic','?')}` `{search}` - {e.get('definition','')}")
+            n = list(gm).index(search) + 1
+            await ctx.send(f"`{n}` `{search}` `{e.get('phonetic','?')}` - {e.get('definition','')}")
         else:
-            results = [(g, v) for g, v in gm.items()
+            results = [(n, g, v) for n, (g, v) in enumerate(gm.items(), 1)
                        if search.lower() in v.get("phonetic","").lower()
                        or search.lower() in v.get("definition","").lower()]
             if results:
-                lines = [f"`{v.get('phonetic','?')}` `{g}` - {v.get('definition','')}"
-                         for g, v in results[:10]]
+                lines = [f"`{n}` `{g}` `{v.get('phonetic','?')}` - {v.get('definition','')}"
+                         for n, g, v in results[:10]]
                 await send_chunks(ctx.send, "**Search:**\n" + "\n".join(lines))
             else:
                 await ctx.send(f"Glyph `{search}` not found.")
