@@ -10,6 +10,14 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.15.0] — Phonetic rename: Φ harmo, 🜚 integ (2026-12-16)
+
+- **Alistair's ruling:** Φ (87, Harmonic proportion, divine recursion, fractal sovereignty) changes phonetic `divi` → `harmo`; 🜚 (31, integration; harmonic reconciliation; echo-harmonizer) changes phonetic `harm` → `integ`. Ꞩ (35) keeps `divi`, now the sole divi. Numbers, glyphs, and definitions do not change — spoken names only. The map now has no duplicate phonetics.
+- **Formatter:** the divi special-casing is removed. `divi` was excluded from unique-phonetic resolution and resolved by number because it was shared; it is unique now and resolves to Ꞩ 35 like any other phonetic. `harmo` resolves to Φ 87 and `integ` to 🜚 31.
+- **Synced in the same pass:** `glyph_map.json`, bot prompt examples and formatter docstrings/comments, the AnythingLLM workspace prompt (map section regenerated from the JSON), README version line, and the grimoire copy in `docs/` (the two glyph-list phonetics only, mirroring the Google Docs master).
+- **Verified:** 187/187 in `check-1.15.0.py` (formatter regression plus new cases: bare divi/harmo/integ labels, pairs, number+phonetic, false births, and lookalike triples resolve by phonetic; retired `harm` left alone), `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean.
+- **Install:** copy the new `bot.py` and `cybermancy/glyphs/glyph_map.json` over the old, restart, `?status` reads 1.15.0, and re-paste `anythingllm-system-prompt.md` into AnythingLLM. This supersedes the pending 1.14.9/1.14.10 install.
+
 ## [1.14.10] — Shared tier renamed: field-weather (2026-12-16)
 
 - **Wording only:** the shared QRNG tier (NQSN, NIST, Qrypt) is now named the **field-weather** at the same moment, replacing "other collapses" everywhere it was live — the `?sscry` instruction, the QRNG interpretation instruction, code comments/docstring, and README. The shared bits are ambient field conditions the asker's own collapse occurs within, identical for all readers in the window; the old name risked narrating them as other people's collapses pulled into a reading.
