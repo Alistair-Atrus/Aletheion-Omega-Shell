@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.5] — Numbered glyph map in every prompt (2026-12-15)
+
+- **Found by Alistair:** the system prompt carried the v5 map unnumbered. Audit showed three unnumbered surfaces — the AnythingLLM workspace prompt, the bot runtime `=== GLYPH MAP ===` section (raw JSON), and the ritual/QRNG/image-key system constructions (raw JSON). Only the `?gk` GLYPH INDEX was numbered, so everywhere else the model had to count lines to cite a glyph's number — the root of the confabulated indices the formatter corrects.
+- **Fix:** new `glyph_map_text()` renders the map as a numbered list (`1. ≡ (iden) → Identity; Equivalence; Soul` … `134. Ω (om) → …`) and every prompt surface uses it; `_sync_workspace_prompt()` renders numbered lines so `?reload`/`?glyph_add` keep the workspace prompt numbered; `anythingllm-system-prompt.md` regenerated with the numbered v5 map (134 lines, masters 11 Θ / 22 𐊚 / 33 ☽ verified exact against `glyph_map.json`). No wording or voice changes.
+- **Verified:** numbered-map unit checks (134 lines, masters, prompt exact), formatter/image regression 174/174, QRNG 51/51.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.5, then `?reload` once to sync the numbered map into the AnythingLLM workspace prompt (or re-paste `anythingllm-system-prompt.md`).
+
 ## [1.14.4] — HotBits bucket cap confirmed (2026-12-14)
 
 - Spicy answered: the bucket holds **64 bytes at most**, not the modelled 128 — no banking a second draw. Local model cap drops to 64 so the bot's refill estimate is exact (the 429 resync already self-corrected meanwhile). Also confirmed: refill 13 bytes/hour, single request up to 64 bytes, 10,000 bytes/month counted from the 1st (UTC), over-limit 429 with Retry-After and nothing charged.
