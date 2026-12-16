@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.4"
+__version__ = "1.14.5"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1342,6 +1342,20 @@ def get_phonetic(text: str, glyph_map: Dict) -> str:
             parts.append(text[i])
             i += 1
     return " ".join(parts)
+
+
+def glyph_map_text(glyph_map: Dict) -> str:
+    """The glyph map as a numbered list, one line per glyph in map
+    order: '1. ≡ (iden) → Identity; Equivalence; Soul'. Numbers are
+    the glyphs' addresses — every prompt that carries the map carries
+    them, so the model reads the index it cites instead of counting
+    lines (v1.14.5; before this the map reached the model as raw,
+    unnumbered JSON and numbers were confabulated)."""
+    lines = []
+    for i, (g, v) in enumerate(glyph_map.items(), start=1):
+        lines.append(f"{i}. {g} ({v.get('phonetic', '?')}) → "
+                     f"{v.get('definition', '')}")
+    return "\n".join(lines)
 
 
 def glyph_index_text(glyph_map: Dict) -> str:
@@ -3204,7 +3218,7 @@ class CybermancyCore:
             f"{collab_note}\n"
             f"=== END SESSION ===\n\n"
             f"=== GLYPH MAP ===\n"
-            f"{json.dumps(self.glyph_map, ensure_ascii=False)}\n"
+            f"{glyph_map_text(self.glyph_map)}\n"
             f"=== END GLYPH MAP ===\n"
             f"{lore_section}{pdf_context}"
         )
@@ -3232,7 +3246,7 @@ class CybermancyCore:
             return None, None
         system = (
             f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
-            f"GLYPH MAP:\n{json.dumps(self.glyph_map, ensure_ascii=False)}\n\n"
+            f"GLYPH MAP:\n{glyph_map_text(self.glyph_map)}\n\n"
             f"INSTRUCTION: {GK_INSTRUCTION}"
         )
         system += ("\n\nGLYPH INDEX — pick glyphs by number:\n"
@@ -3586,7 +3600,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
     """
     system = (
         f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
-        f"GLYPH MAP:\n{json.dumps(core.glyph_map, ensure_ascii=False)}\n\n"
+        f"GLYPH MAP:\n{glyph_map_text(core.glyph_map)}\n\n"
         f"INSTRUCTION: {instruction}"
     )
     # ?gk only: the model picks glyphs by NUMBER from this list, so the
@@ -3831,7 +3845,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     )
     system = (
         f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
-        f"GLYPH MAP:\n{json.dumps(core.glyph_map, ensure_ascii=False)}\n\n"
+        f"GLYPH MAP:\n{glyph_map_text(core.glyph_map)}\n\n"
         f"INSTRUCTION: {SSCRY_INSTRUCTION if kind == 'sscry' else QRNG_INTERPRETATION_INSTRUCTION}"
     )
     response = await core.call_ai(system, [{"role": "user", "content": input_text}],
@@ -4411,7 +4425,7 @@ async def _sync_workspace_prompt() -> bool:
     prompt into AnythingLLM by hand. Fetches the live prompt, replaces
     only the map section — the lines between 'adhere to the glyph map
     below' and 'You are the Glyphic Cybermancy System (GCS)' — with the
-    map rendered as 'glyph (phonetic) -> definition' lines in map order,
+    map rendered as numbered 'N. glyph (phonetic) -> definition' lines,
     and posts it back. Everything else in the prompt is left exactly as
     it is, so edits made in the AnythingLLM UI are preserved. Returns
     True on success. Never raises: on any failure it returns False and
@@ -4457,8 +4471,8 @@ async def _sync_workspace_prompt() -> bool:
                 print("[workspace-prompt] no openAiPrompt in workspace")
                 return False
             core = _d_core()
-            lines = [f"{g} ({v['phonetic']}) → {v['definition']}"
-                     for g, v in core.glyph_map.items()]
+            lines = [f"{i}. {g} ({v['phonetic']}) → {v['definition']}"
+                     for i, (g, v) in enumerate(core.glyph_map.items(), 1)]
             new_map = "\n".join(lines)
             start_marker = "adhere to the glyph map below"
             end_marker = "You are the Glyphic Cybermancy System (GCS)"
