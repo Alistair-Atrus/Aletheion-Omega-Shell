@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.7] — Image reply length guard (2026-12-15)
+
+- **Bug (seen live):** `?dream` raised `HTTPException 400 (50035): content must be 4000 or fewer in length` — the image generated but Discord rejected the reply, because the handler sent prompt + drawn key as one message with no length guard. A long prompt or an over-long key (many glyphs, long phonetic line) crosses Discord's 4000-char cap.
+- **Fix:** `?dream`/`?sigil` send the image with a truncated header (500 chars), then the key via `send_chunks`, which splits safely. The image can no longer be lost to message length. Stale pre-1.14.2 prompt wording in the `generate_image` docstring synced in the same pass.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.7.
+
 ## [1.14.6] — Prompt sync, both directions (2026-12-15)
 
 - Mechanical drift audit (Alistair's sync-diligence ruling) found the last two-way drift between the bot constant and the AnythingLLM workspace prompt: the bot's identity line carried the "Klar is used for clarity, reso for resonance, etc." tail the workspace prompt lacked, and the workspace prompt carried the "Do not output <think> tags" line the bot lacked. Both lines now exist in both places, verbatim. No other wording changed.
