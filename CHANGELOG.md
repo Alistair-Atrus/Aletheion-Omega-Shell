@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.10] — Shared tier renamed: field-weather (2026-12-16)
+
+- **Wording only:** the shared QRNG tier (NQSN, NIST, Qrypt) is now named the **field-weather** at the same moment, replacing "other collapses" everywhere it was live — the `?sscry` instruction, the QRNG interpretation instruction, code comments/docstring, and README. The shared bits are ambient field conditions the asker's own collapse occurs within, identical for all readers in the window; the old name risked narrating them as other people's collapses pulled into a reading.
+- **Architecture unchanged:** selection still follows the tiers — glyphs from live bytes, shared bytes only as the labelled fallback when no live source answers, the pre-generated pair never selects. No mechanics, math, or fallback behaviour changed. Historical changelog entries keep their original phrasing.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.14.10. (Prior pending install items still apply if not yet done.)
+
 ## [1.14.9] — ?map shows numbers, in map order (2026-12-15)
 
 - **Found by Alistair:** `?map` showed no numbers — and worse, it sorted glyphs alphabetically by character, so its pages bore no relation to the map's numbering at all. Numbers live in `glyph_map.json` as file position (first entry = 1, Θ tha is the 11th entry = 11); the JSON carries no explicit number field.
