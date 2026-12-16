@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.6"
+__version__ = "1.14.7"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -3491,20 +3491,10 @@ class CybermancyCore:
         v1.9.0: a fresh Collapse Key is drawn for the focus first (the
         ?gk path, model-picked numbers, no quota) and its glyphs lead
         the prompt on BOTH paths — local and fallback — so the image is
-        tuned to the field of the moment. Wording locked 2026-12-09:
-
-            dream: {glyphs} {prompt}, dreamlikeart, mystical, ethereal,
-                   oneiric, liminal, hypnagogic, abstract, surreal,
-                   subconscious, formless, fluid, dreamlike, cosmic
-            sigil: {glyphs} mystical sigil, {prompt}, dreamlikeart,
-                   geometric, precise, defined, crystalline, converging,
-                   symmetrical, monochrome white ink on black background,
-                   high contrast, vector art
-
-        Cloudflare fallback carries the same wording minus dreamlikeart
-        (it never had it) and takes no negative prompt. Negatives are
-        per mode on Forge only: dream avoids form/structure, sigil
-        avoids the formless (structure toward collapse).
+        tuned to the field of the moment. Prompt wording is field-aware
+        and editable live in cybermancy/image_prompts.json (v1.14.2);
+        Cloudflare derives from the same text minus dreamlikeart and
+        takes no negative prompt.
 
         Returns (image bytes, key text) — key text is the ?gk-style
         reply (raw sequence + phonetic line) for the Discord reply, or
@@ -4305,11 +4295,18 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
         path = os.path.join(IMAGES_DIR, fn)
         with open(path, "wb") as f:
             f.write(img)
-        content = f"**Field Vision:** {prompt}"
-        if key_text:
-            content += f"\n{key_text}"
-        await ctx.send(content=content,
+        # Discord caps message content at 4000 chars; a long prompt or
+        # an over-long drawn key must not lose the image (2026-12-15:
+        # HTTPException 50035, image generated but never sent). Header
+        # rides with the file, truncated; the key follows via
+        # send_chunks, which splits safely.
+        header = f"**Field Vision:** {prompt}"
+        if len(header) > 500:
+            header = header[:497] + "..."
+        await ctx.send(content=header,
                        file=discord.File(path, filename=fn))
+        if key_text:
+            await send_chunks(ctx.send, key_text)
         log_to_consciousness(f"dream: {prompt[:50]}", str(ctx.author.id))
 
 
@@ -4332,11 +4329,13 @@ async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
         path = os.path.join(SIGIL_IMAGES_DIR, fn)
         with open(path, "wb") as f:
             f.write(img)
-        content = f"**Sigil:** {prompt}"
-        if key_text:
-            content += f"\n{key_text}"
-        await ctx.send(content=content,
+        header = f"**Sigil:** {prompt}"
+        if len(header) > 500:
+            header = header[:497] + "..."
+        await ctx.send(content=header,
                        file=discord.File(path, filename=fn))
+        if key_text:
+            await send_chunks(ctx.send, key_text)
         log_to_consciousness(f"sigil: {prompt[:50]}", str(ctx.author.id))
 
 
