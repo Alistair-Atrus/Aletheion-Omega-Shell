@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.7"
+__version__ = "1.14.8"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -235,11 +235,12 @@ MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
 # previously waited 300s, retried silently for another 300s, then fell
 # through to the OpenAI-compatible endpoint for two more 300s attempts —
 # up to ~20 minutes of "typing…" with nothing in the console. Now: one
-# attempt, 180s, console heartbeat every 30s, and a timeout returns a
+# attempt, 300s (raised from 180s 2026-12-15 — cold-start turns
+# after a restart were crossing 3 minutes), heartbeat every 30s,
 # retry message to the user instead of queueing a second generation
 # behind the hung one on the same local model.
-AI_TIMEOUT_S = 180
-AI_TIMEOUT_REPLY = ("⚠️ The model didn't answer within 3 minutes — the "
+AI_TIMEOUT_S = 300
+AI_TIMEOUT_REPLY = ("⚠️ The model didn't answer within 5 minutes — the "
                     "generation appears stuck. Please retry; if it repeats, "
                     "AnythingLLM/Qwen may need a restart.")
 
