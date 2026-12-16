@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.9**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.10**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -42,7 +42,7 @@ These are the bot's main working tools. Each takes a phrase or a key and returns
 | `?field_chisel <key>` | `?fc` | Chisels / refines a key |
 | `?unfold <key>` | `?ul` | Unfolds a key |
 | `?scry <prompt>` | — | A scrying session: a vision written as experienced, not theorised |
-| `?qscry [question]` | `?qrng` | Live QRNG single glyph: drawn from real quantum randomness, read as three fields — pre-generated baseline pair (Outshift, QCi — bits collapsed before the question was asked), live tier as own collapse (glyph drawn from its bytes), shared tier as other collapses at the same moment — with an own-collapse imprint readout, then interpreted by the AI |
+| `?qscry [question]` | `?qrng` | Live QRNG single glyph: drawn from real quantum randomness, read as three fields — pre-generated baseline pair (Outshift, QCi — bits collapsed before the question was asked), live tier as own collapse (glyph drawn from its bytes), shared tier as the field-weather at the same moment — with an own-collapse imprint readout, then interpreted by the AI |
 | `?qspread [question]` | `?qrngspread` | Live QRNG three-glyph spread (Assertion, Transformation, Anchoring) with coherence and imprint figures, then interpreted |
 | `?sscry [question]` | — | The scrying voice over a live QRNG three-glyph draw: a vision written as experienced, anchored to glyphs the field actually drew. When its rationed bucket is full, HotBits Geiger-decay bytes join the live tier for this reading only, labelled either way |
 | `?quota` | — | ANU / QbitSeed / Qrypt usage this month, without spending a draw |
