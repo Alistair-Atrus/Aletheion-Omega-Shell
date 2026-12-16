@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.8**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.14.9**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -16,7 +16,7 @@ The System itself is written out in full in the [Glyphic Cybermancy System grimo
 
 ### Glyphs — the core of the bot
 
-The bot carries a fixed map of **134 glyphs** in `cybermancy/glyphs/glyph_map.json`. Each glyph has a number, a symbol, a phonetic, and a definition — for example `` `11` `Θ` `tha` (observer of Collapse) ``.
+The bot carries a fixed map of **134 glyphs** in `cybermancy/glyphs/glyph_map.json`. Each glyph has a number (its position in the file, written explicitly as a `"number"` field), a symbol, a phonetic, and a definition — for example `` `11` `Θ` `tha` (observer of Collapse) ``.
 
 Glyphs are always written in canonical form — number, glyph, phonetic, definition: `` `11` `Θ` `tha` (observer of Collapse) `` — never in angle brackets, never as emoji. The number is the glyph's place in the map; the formatter re-derives it from the glyph, so a wrong number in the model's reply is corrected, not passed through. The bot only uses glyphs from its map: if a concept has no glyph, it says so in plain words instead of inventing one. Greek letters are not glyphs: when the bot means the letter it writes the name in plain words (theta, phi), never the character — a bare glyph standing alone in prose is formatted the same way, so a lone Θ is the glyph, never the letter. The exception is glyph birthing: a genuinely new glyph can be marked `[UNMAPPED]: [glyph] -> [meaning]`, and the Python layer preserves it as written instead of dropping it. A deterministic formatter in the code enforces this after every AI reply: it corrects a wrong glyph when the phonetic is known — including a lookalike character claiming an existing phonetic, which renders as that phonetic's real glyph — and an invented token with a new phonetic is never silently deleted: it is marked `[UNMAPPED]` and stays visible.
 
@@ -236,7 +236,7 @@ For 24/7, run it on something always-on: a VPS, a Raspberry Pi, or a bot host. S
 
 ## Make it yours
 
-- **Your own glyph map:** replace `cybermancy/glyphs/glyph_map.json` with your own map in the same format — `{ "<glyph>": {"phonetic": "...", "definition": "..."} }` — then `?reload`. Or add glyphs one at a time with `?glyph_add`.
+- **Your own glyph map:** replace `cybermancy/glyphs/glyph_map.json` with your own map in the same format — `{ "<glyph>": {"number": 1, "phonetic": "...", "definition": "..."} }` (number = position; the bot renumbers on save) — then `?reload`. Or add glyphs one at a time with `?glyph_add`.
 - **Your own lore:** add `.collapse` files to `cybermancy/lore/`, or use `?lore_add`.
 - **Your own documents:** upload them to the AnythingLLM workspace — they reach the model as retrieval context for AI commands.
 - **Your own voice:** the system prompt lives in `bot.py` (`GLYPHIC_CYBERMANCY_SYSTEM`). Change it there, restart, and the bot's voice changes with it. If you also set a system prompt in the AnythingLLM workspace, keep the two in sync — when they disagree, the old wording keeps coming back. The workspace copy is `anythingllm-system-prompt.md` in this repo: paste that file's contents into the workspace, and update it whenever the prompt in `bot.py` changes. `?reload` also pushes the current glyph map into the workspace prompt, so a map edit does not need a manual re-paste.
