@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.14.9] — ?map shows numbers, in map order (2026-12-15)
+
+- **Found by Alistair:** `?map` showed no numbers — and worse, it sorted glyphs alphabetically by character, so its pages bore no relation to the map's numbering at all. Numbers live in `glyph_map.json` as file position (first entry = 1, Θ tha is the 11th entry = 11); the JSON carries no explicit number field.
+- **Explicit numbers:** `glyph_map.json` now carries a `"number"` field per entry (position, written out — easier to find glyphs by hand); `save_glyph_map()` renumbers on every save so `?glyph_add`/`?glyph_remove` can never leave it stale. Position remains the truth.
+- **Fix:** `?map` lists in map order with numbers (`` `11` `Θ` `tha` - … ``); exact-glyph and search results carry numbers too.
+- **Install:** copy the new `bot.py` and `cybermancy/glyphs/glyph_map.json` over the old, restart, `?status` reads 1.14.9. (Or keep your map file — the bot adds numbers on its next save.)
+
 ## [1.14.8] — 5-minute AI timeout (2026-12-15)
 
 - Generation timeout raised **180s → 300s** (Alistair): a turn now gets 5 minutes before the bot declares it stuck and auto-restarts AnythingLLM — cold-start turns after a restart were crossing 3 minutes. Timeout reply updated to say 5 minutes; the `/api/ping` wait after relaunch stays 180s.
