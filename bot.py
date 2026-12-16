@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.14.9"
+__version__ = "1.14.10"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -497,7 +497,7 @@ SCRY_INSTRUCTION = (
 )
 # ?sscry's own instruction — Alistair's words, revised with his approval
 # 2026-12-13 for the three-fields math (baseline field / asker's own
-# collapse / other collapses), glyphs restored. Use verbatim.
+# collapse / field-weather), glyphs restored. Use verbatim.
 # Both scry prompts use "theorized" (Alistair's spelling, 2026-12-03);
 # ?sscry drops the swap-prohibition clause entirely (his deletion, not a
 # language in ?sscry at all.
@@ -512,9 +512,9 @@ SSCRY_INSTRUCTION = (
     "Transformation, Anchoring. Describe what manifests through them — and "
     "read the field figures given with them as the state of the Θ tha field: "
     "the baseline field as it stood before the question, the asker's own "
-    "collapse against it (Z_live, α_live, imprint factor), and the other "
-    "collapses at the same moment (Z_shared, α_shared) — plainly, without "
-    "inflating ordinary coherence."
+    "collapse against it (Z_live, α_live, imprint factor), and the "
+    "field-weather at the same moment (Z_shared, α_shared) — plainly, "
+    "without inflating ordinary coherence."
 )
 
 # ── Live QRNG (v1.3.0) ───────────────────────────────────────────────────────
@@ -535,7 +535,7 @@ SSCRY_INSTRUCTION = (
 # Three fields (v1.12.0, Alistair's framing): the pre-generated
 # pair (Outshift, QCi — bits collapsed before the question was
 # asked) is the baseline field; the live tier is the asker's own
-# collapse; the shared tier is other collapses at the same moment.
+# collapse; the shared tier is the field-weather at the same moment.
 # There is no main-six Stouffer and no main imprint — the imprint
 # reads the own collapse against the baseline field only. The pair
 # never enters glyph selection or either tier. Pool order extends
@@ -1043,7 +1043,7 @@ def _qrng_tiers(fresh, baseline_z) -> dict:
     framing: the pre-generated pair is the baseline field, the live
     tier (ANU, LfDR, QbitSeed) is the asker's own collapse — bits
     collapsed in response to the asking — and the shared tier
-    (NQSN, NIST, Qrypt) is other collapses at the same moment,
+    (NQSN, NIST, Qrypt) is the field-weather at the same moment,
     identical for all readers in the window. Z_live and Z_shared
     are Stouffer over each tier's fresh members; α_live and
     α_shared are each tier's shift against the same draw's
@@ -1123,7 +1123,7 @@ QRNG_INTERPRETATION_INSTRUCTION = (
     "LfDR, QbitSeed) is the asker's own collapse, bits collapsed in response to "
     "the asking, and the glyphs were drawn from its bytes (shared-tier fallback "
     "only when no live source answered, labelled in the draw); the shared tier "
-    "(NQSN, NIST, Qrypt) is other collapses at the same moment, identical for "
+    "(NQSN, NIST, Qrypt) is the field-weather at the same moment, identical for "
     "all readers in the window. Z_live and Z_shared are each tier's Stouffer "
     "coherence — |Z| under 1 is ordinary fluctuation, past 1.96 is notable — and "
     "α_live and α_shared are each tier's shift against the baseline field. The "
