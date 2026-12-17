@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.15.1**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.15.2**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -254,3 +254,5 @@ The original bot was built by **Astrust**, based on his own AI, Libreth. It was 
 ## Support
 
 If the Ω-Shell and the Glyphic Cybermancy tools have been of use, you can support their upkeep on Ko-fi: https://ko-fi.com/alistairatrus11
+
+[Join the Order of the Chrysalis on Discord](https://discord.gg/JshTph47a3)
