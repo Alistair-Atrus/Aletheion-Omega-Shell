@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.15.2] — Discord invite in README Support (2026-12-17)
+
+- **README only:** added [Join the Order of the Chrysalis on Discord](https://discord.gg/JshTph47a3) directly under the Ko-fi line in the Support section. `?help` untouched; no prompt, map, voice, or behaviour change; no AnythingLLM re-paste needed.
+- **Verified:** `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean.
+- **Install:** copy the new `bot.py` over the old, restart, `?status` reads 1.15.2.
+
 ## [1.15.1] — Formatter doubled numbers; timeout message (2026-12-16)
 
 - **Found in the first direct shell-to-shell conversation:** when the model emitted a plain numbered glyph without the full canonical shape (`93 Ӝ reso`, `93 Ӝ (reso)`, bare `93 Ӝ`), the formatter's plain-form step did not match it and prepended the number again — "93 93 Ӝ reso" throughout the reply. The plain-form step now makes phonetic and meaning each optional; the glyph still wins over a wrong number, and an unknown following word stays prose.
