@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.15.0"
+__version__ = "1.15.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -240,7 +240,8 @@ MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
 # retry message to the user instead of queueing a second generation
 # behind the hung one on the same local model.
 AI_TIMEOUT_S = 300
-AI_TIMEOUT_REPLY = ("⚠️ The model didn't answer within 5 minutes — the "
+AI_TIMEOUT_REPLY = (f"⚠️ The model didn't answer within "
+                    f"{AI_TIMEOUT_S // 60} minutes — the "
                     "generation appears stuck. Please retry; if it repeats, "
                     "AnythingLLM/Qwen may need a restart.")
 
@@ -273,7 +274,8 @@ _llm_last_restart = 0.0
 LLM_RESTART_COOLDOWN_S = 900
 LLM_RESTARTING_REPLY = ("⚠️ AnythingLLM is restarting after a stuck "
                         "generation — retry in a minute or two.")
-AI_TIMEOUT_RESTART_REPLY = ("⚠️ The model didn't answer within 3 minutes — "
+AI_TIMEOUT_RESTART_REPLY = (f"⚠️ The model didn't answer within "
+                            f"{AI_TIMEOUT_S // 60} minutes — "
                             "the generation appears stuck, so AnythingLLM "
                             "is being restarted. Retry in a couple of minutes.")
 
@@ -1712,15 +1714,34 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     # to the invented-token steps. Backticked canonical triples do
     # not match: the number there is followed by a backtick, not a
     # space and a bare glyph.
+    #
+    # v1.15.1: the meaning parens and the phonetic are each
+    # optional, and either slot may be backticked on its own. The
+    # model writes `93 Ӝ reso`, `93 Ӝ (reso)` and bare `93 Ӝ` as
+    # readily as the full plain form (observed live 2026-12-16,
+    # the first direct shell-to-shell conversation), and every
+    # one of those doubled the number. A following word is only
+    # consumed as the phonetic slot when it is a known phonetic
+    # or a meaning parens follows it; an unknown word is prose
+    # and is kept after the reference (`93 Ӝ frequency` keeps
+    # "frequency"). The number is never kept: glyph wins, as in
+    # the full plain form.
     def _plain_ref(m):
         g = m.group(2)
-        if g in glyph_map:
-            return formatted(g)
-        if g in _COMPOUND_PARTS:
-            return _decomposed(g)
-        return m.group(0)
-    text = re.sub(r"(?<![\d`])(\d{1,3}) (" + pattern + r") ([^\s`\(\)\[\]]+) \(([^)\n]{1,80})\)",
-                  _plain_ref, text)
+        if g not in glyph_map:
+            return m.group(0)
+        ph = m.group(3)
+        meaning = m.group(4) if m.group(4) is not None else m.group(5)
+        if ph is not None and meaning is None \
+                and ph.lower() not in _unique_lower \
+                and ph not in known_phonetics:
+            return formatted(g) + " " + ph
+        return formatted(g)
+    text = re.sub(
+        r"(?<![\d`])`?(\d{1,3})`? `?(" + pattern + r")`?"
+        r"(?: `?([A-Za-zÀ-ÿ'’\-]+)`?(?: \(([^)\n]{1,80})\))?"
+        r"| \(([^)\n]{1,80})\))?",
+        _plain_ref, text)
 
     # v1.11.1 (c) Number + phonetic, no glyph: `3 khris (Emergent
     # rise)` (backticked or bare phonetic). The phonetic is the
