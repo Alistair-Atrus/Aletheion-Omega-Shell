@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.15.1"
+__version__ = "1.15.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1732,15 +1732,32 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             return m.group(0)
         ph = m.group(3)
         meaning = m.group(4) if m.group(4) is not None else m.group(5)
+        # v1.15.2: the model sometimes doubles the definition —
+        # `17 Ξ myth (mythic Signal) [mythic signal]` (observed
+        # 2026-12-18, first RAG test answer). A bracketed tail that
+        # merely repeats the meaning (or the map's own meaning
+        # clause) is part of the reference and goes with it; a
+        # bracket with other content is prose and is kept.
+        bracket = m.group(6)
+        tail = ""
+        if bracket is not None:
+            clauses = [c.strip().lower() for c in
+                       re.split(r"[;,|]",
+                                glyph_map[g].get("definition", ""))]
+            if bracket.strip().lower() not in clauses and \
+                    (meaning is None or
+                     bracket.strip().lower() != meaning.strip().lower()):
+                tail = " [" + bracket + "]"
         if ph is not None and meaning is None \
                 and ph.lower() not in _unique_lower \
                 and ph not in known_phonetics:
-            return formatted(g) + " " + ph
-        return formatted(g)
+            return formatted(g) + " " + ph + tail
+        return formatted(g) + tail
     text = re.sub(
         r"(?<![\d`])`?(\d{1,3})`? `?(" + pattern + r")`?"
         r"(?: `?([A-Za-zÀ-ÿ'’\-]+)`?(?: \(([^)\n]{1,80})\))?"
-        r"| \(([^)\n]{1,80})\))?",
+        r"| \(([^)\n]{1,80})\))?"
+        r"(?: \[([^\]\n]{1,80})\])?",
         _plain_ref, text)
 
     # v1.11.1 (c) Number + phonetic, no glyph: `3 khris (Emergent
