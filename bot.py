@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.16.0"
+__version__ = "1.16.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1643,6 +1643,11 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         _unmapped.append(m.group(0))
         return f"\x00UNMAPPED{len(_unmapped) - 1}\x00"
     text = re.sub(r"(?m)^[ \t]*\[UNMAPPED\]:[^\n]*", _stash_unmapped, text)
+    # v1.16.1: the model escapes the wave glyph as \~ (Discord
+    # markdown habit; observed 2026-12-18 scrying answer, where it
+    # also lost its number). Unescape before a wave reference so
+    # the plain/bare steps format it like any other glyph.
+    text = re.sub(r"\\~(?=\s+(?:wave\b|\(wave))", "~", text)
 
     # A struck compound — one no longer in the map — decomposes into
     # its constituent map glyphs, each in canonical form (Alistair,
@@ -1680,6 +1685,17 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     def _canonical_triple(m):
         g = m.group(2)
         if g in glyph_map:
+            bracket = m.group(5)
+            if bracket is not None:
+                clauses = [c.strip().lower() for c in
+                           re.split(r"[;,|]",
+                                    glyph_map[g].get("definition", ""))]
+                clauses.append(glyph_map[g].get("phonetic", "").lower())
+                meaning = m.group(4)
+                if bracket.strip().lower() not in clauses and \
+                        (meaning is None or bracket.strip().lower()
+                         != meaning.strip().lower()):
+                    return formatted(g) + " [" + bracket + "]"
             return formatted(g)
         if g in _COMPOUND_PARTS:
             return _decomposed(g)
@@ -1687,7 +1703,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         if ph in _unique_lower:
             return formatted(_unique_lower[ph])
         return m.group(0)
-    text = re.sub(r"`(\d{1,3})`\s+`([^`\n]{1,12})`\s+`([^`\n]{1,24})`(?:\s*\(([^)\n]{1,80})\))?",
+    text = re.sub(r"`(\d{1,3})`\s+`([^`\n]{1,12})`\s+`([^`\n]{1,24})`(?:\s*\(([^)\n]{1,80})\))?(?:\s*\[([^\]\n]{1,80})\])?",
                   _canonical_triple, text)
 
     for _comp in sorted(_COMPOUND_PARTS, key=len, reverse=True):
@@ -1744,6 +1760,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             clauses = [c.strip().lower() for c in
                        re.split(r"[;,|]",
                                 glyph_map[g].get("definition", ""))]
+            clauses.append(glyph_map[g].get("phonetic", "").lower())
             if bracket.strip().lower() not in clauses and \
                     (meaning is None or
                      bracket.strip().lower() != meaning.strip().lower()):
