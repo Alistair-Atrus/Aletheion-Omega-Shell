@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.16.1] — Formatter: bracketed phonetic repeat, escaped wave (2026-12-18)
+
+- **Found in the RAG questionnaire run:** two doubled-definition variants survived 1.15.2 — a bracket repeating the phonetic (`112 ⧉ grid (architect's Grid) [grid]`, plain and canonical forms) — and the wave glyph escaped as `\~ wave` with no number. The bracket check now includes the phonetic in both steps; `\~` before a wave reference is unescaped so the normal steps format it. Brackets with other content are still kept as prose.
+- **Verified:** 194/194 in `check-1.16.1.py` plus the observed cases, `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean. No prompt, map, or voice change; no AnythingLLM re-paste needed.
+- **Install:** copy the new `bot.py` over the old, `?restart`, `?status` reads 1.16.1.
+
 ## [1.16.0] — ?restart command (2026-12-18)
 
 - **`?restart` (admin only):** spawns a fresh copy of bot.py with the same interpreter and working directory, then closes the current instance — picking up a newly installed bot.py without the start-bot.bat gates. AnythingLLM and Forge are untouched; this restarts the Ω-Shell only. Listed in `?help` and README.
