@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.16.1"
+__version__ = "1.16.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4765,15 +4765,22 @@ async def d_announce(ctx: discord_commands.Context):
 async def d_restart(ctx: discord_commands.Context):
     """Restart the bot process in place (admin only, v1.16.0).
 
-    Spawns a fresh copy of this script with the same interpreter and
+    Under start-bot.bat (GCS_BAT_SUPERVISED=1, v4.4+) exits with
+    code 42 and the bat relaunches — one console, no pause prompt
+    competing for keypresses. Started any other way, spawns a
+    fresh copy of this script with the same interpreter and
     working directory, then closes this instance. AnythingLLM and
-    Forge are untouched — this restarts the Ω-Shell only, picking up
-    a newly installed bot.py without the start-bot.bat gates.
+    Forge are untouched — this restarts the Ω-Shell only, picking
+    up a newly installed bot.py without the start-bot.bat gates.
     """
     if not _d_admin(ctx):
         return await ctx.send("Admin only.")
     log_to_consciousness("restart_discord", str(ctx.author.id))
     await ctx.send("Restarting. The Glyphic Cybermancy System re-anchors.")
+    if os.getenv("GCS_BAT_SUPERVISED") == "1":
+        await discord_bot.close()
+        await asyncio.sleep(1)
+        sys.exit(42)
     try:
         subprocess.Popen(
             [sys.executable, os.path.abspath(__file__)],
