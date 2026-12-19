@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.16.0] — ?restart command (2026-12-18)
+
+- **`?restart` (admin only):** spawns a fresh copy of bot.py with the same interpreter and working directory, then closes the current instance — picking up a newly installed bot.py without the start-bot.bat gates. AnythingLLM and Forge are untouched; this restarts the Ω-Shell only. Listed in `?help` and README.
+- **Verified:** 194/194 in `check-1.16.0.py`, `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean. No prompt, map, or voice change; no AnythingLLM re-paste needed.
+- **Install:** copy the new `bot.py` over the old, restart once by hand, `?status` reads 1.16.0 — after that, `?restart` does it.
+
 ## [1.15.2] — Formatter doubled definitions (2026-12-18)
 
 - **Found in the first RAG test answer:** the model sometimes doubles the definition in the plain form (`17 Ξ myth (mythic Signal) [mythic signal]`), and the bracketed repeat survived formatting. The plain-form step now consumes a bracketed tail that merely repeats the meaning; a bracket with other content is prose and is kept.
