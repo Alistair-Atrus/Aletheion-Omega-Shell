@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.15.2**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **1.16.0**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -110,6 +110,7 @@ Admin commands — restricted to `BOT_ADMIN_IDS`:
 - `?reload` — reload the glyph map and lore without restarting
 - `?status` — version, glyphs, lore, AI backend, image backend, and QRNG sources
 - `?announce` — send the wake-up message on demand
+- `?restart` — restart the bot process in place (picks up a newly installed bot.py; AnythingLLM and Forge untouched)
 - `?shutdown` — stop the bot
 
 ## How it works
