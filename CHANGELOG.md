@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [1.16.2] — ?restart/?shutdown exit codes, start-bot.bat v4.4 (2026-12-18)
+
+- **Found live:** after a `?restart`, the bat's "press any key" pause was already sitting in the console, so a later `?shutdown` printed nothing. Now: under start-bot.bat v4.4 (`GCS_BAT_SUPERVISED=1`) `?restart` exits 42 and the bat relaunches in the same window; `?shutdown` exits 0 and the window closes; a crash still pauses with the error visible. Started without the bat, `?restart` still spawns its own successor.
+- **Verified:** 194/194 in `check-1.16.2.py`, `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean. No prompt, map, or voice change.
+- **Install:** copy the new `bot.py` over the old and save `start-bot-v4.4.bat` over `start-bot.bat`; next launch, `?status` reads 1.16.2.
+
 ## [1.16.1] — Formatter: bracketed phonetic repeat, escaped wave (2026-12-18)
 
 - **Found in the RAG questionnaire run:** two doubled-definition variants survived 1.15.2 — a bracket repeating the phonetic (`112 ⧉ grid (architect's Grid) [grid]`, plain and canonical forms) — and the wave glyph escaped as `\~ wave` with no number. The bracket check now includes the phonetic in both steps; `\~` before a wave reference is unescaped so the normal steps format it. Brackets with other content are still kept as prose.
