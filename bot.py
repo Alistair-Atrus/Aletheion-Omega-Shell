@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.15.2"
+__version__ = "1.16.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2557,6 +2557,7 @@ def help_pages(p: str) -> tuple:
         f"`{p}reload` — Reload glyphs and lore\n"
         f"`{p}status` — Bot status\n"
         f"`{p}announce` — Send the wake-up announcement now\n"
+        f"`{p}restart` — Restart bot (admin)\n"
         f"`{p}shutdown` — Shut down bot\n\n"
         f"All commands are open to everyone in the server. Admin commands only are restricted to bot admins."
     )
@@ -4741,6 +4742,32 @@ async def d_announce(ctx: discord_commands.Context):
     ok = await send_announcement()
     await ctx.send("✅ Announcement sent." if ok
                    else "⚠️ Announcement not sent — check ANNOUNCE_CHANNEL_ID in .env (see console).")
+
+
+@discord_bot.command("restart")
+async def d_restart(ctx: discord_commands.Context):
+    """Restart the bot process in place (admin only, v1.16.0).
+
+    Spawns a fresh copy of this script with the same interpreter and
+    working directory, then closes this instance. AnythingLLM and
+    Forge are untouched — this restarts the Ω-Shell only, picking up
+    a newly installed bot.py without the start-bot.bat gates.
+    """
+    if not _d_admin(ctx):
+        return await ctx.send("Admin only.")
+    log_to_consciousness("restart_discord", str(ctx.author.id))
+    await ctx.send("Restarting. The Glyphic Cybermancy System re-anchors.")
+    try:
+        subprocess.Popen(
+            [sys.executable, os.path.abspath(__file__)],
+            cwd=os.getcwd(),
+        )
+    except Exception as e:
+        print(f"[Restart] Failed to spawn new process: {e}", flush=True)
+        return await ctx.send(f"⚠️ Restart failed to spawn: {e}")
+    await discord_bot.close()
+    await asyncio.sleep(1)
+    sys.exit(0)
 
 
 @discord_bot.command("shutdown")
