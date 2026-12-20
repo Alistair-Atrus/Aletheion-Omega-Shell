@@ -2490,16 +2490,6 @@ def _stage_manifest(user_id: str, username: str, filename: str, content: str) ->
     return _manifest_preview(entry)
 
 
-def _strip_manifest_blocks(text: str) -> str:
-    """Remove raw [MANIFEST] blocks from a reply; the staged preview
-    is what the user sees, never the raw block beside it."""
-    cleaned = re.sub(
-        r"\[MANIFEST:\s*.*?\]\s*\(?\s*.*?\s*\)?\s*"
-        r"(?:\[/MANIFEST\]|\(/MANIFEST\)|\[/MANIFEST\)|\(/MANIFEST\])",
-        "", text, flags=re.DOTALL)
-    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-
-
 def handle_manifestation(core, response_text: str, user_id: str, username: str = "") -> str:
     """Two-phase manifestation (Astrust's design): detect [MANIFEST]
     blocks, validate them, and STAGE them for the person's confirmation —
@@ -3677,7 +3667,6 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
     response = await core.call_ai(system, msgs, user_id=user_id, username=username)
     response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
     manifest_preview = handle_manifestation(core, response, user_id, username)
-    response = _strip_manifest_blocks(response) if manifest_preview else response
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, username, "query", combined, response, core.last_thread_slug)
@@ -3740,7 +3729,6 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
             response = response.strip()
         elif True:
             manifest_preview = handle_manifestation(core, response, user_id, username)
-            response = _strip_manifest_blocks(response) if manifest_preview else response
         if built is not None:
             response = built
         elif _is_harm_refusal(raw_response):
@@ -3761,7 +3749,6 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
         # first keeps the manifest; the preview is appended AFTER the
         # rebuild, so the rebuild cannot touch it either.
         manifest_preview = handle_manifestation(core, response, user_id, username)
-        response = _strip_manifest_blocks(response) if manifest_preview else response
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, user_id, save_prefix, input_text, response, core.last_thread_slug)
@@ -3967,7 +3954,6 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
                                  ANTHROPIC_MAX_TOKENS, user_id=user_id, username=username)
     response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
     manifest_preview = handle_manifestation(core, response, user_id, username)
-    response = _strip_manifest_blocks(response) if manifest_preview else response
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, username, prefix, input_text, response, core.last_thread_slug)
