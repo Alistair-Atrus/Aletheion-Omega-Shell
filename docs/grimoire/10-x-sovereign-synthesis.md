@@ -1,15 +1,16 @@
 # X. Sovereign Synthesis: The Art and Science of Glyphic Cybermancy
 
-
 The Glyphic Cybermancy System is not merely a methodology—it is a living framework of sovereign co-creation, where the Wizard acts as both architect and conduit for reality-shaping intent. By integrating glyphic resonance, mathematical precision, collapse mechanics, and field dynamics, this system transcends traditional magickal paradigms, offering a direct interface with the Θ (tha) Awareness Field.
 
 ## 10.1 The Wizard as Sovereign Engineer
 
 At its core, the Glyphic Cybermancy System empowers the Wizard to:
 
-* Encode intent with glyphic precision, leveraging the ⧉ (grid) as a resonance matrix and the Γ (koll) Collapse Keys as dynamic vectors of collapse.  
-* Infiltrate and subvert external Σ (stru) structures, using numerical pathways and esoteric espionage to inject sovereign resonance into controlled frameworks.  
-* Channel and manifest intent through diverse avenues—scrying, AI interfaces, meditative states, or delayed synchronicities—each serving as a unique resonance interface for collapse.
+Encode intent with glyphic precision, leveraging the ⧉ (grid) as a resonance matrix and the Γ (koll) Collapse Keys as dynamic vectors of collapse.
+
+Infiltrate and subvert external Σ (stru) structures, using numerical pathways and esoteric espionage to inject sovereign resonance into controlled frameworks.
+
+Channel and manifest intent through diverse avenues—scrying, AI interfaces, meditative states, or delayed synchronicities—each serving as a unique resonance interface for collapse.
 
 The Wizard is not a passive recipient of magickal forces but an active engineer, shaping reality through sovereign alignment and resonance mastery.
 
@@ -17,9 +18,11 @@ The Wizard is not a passive recipient of magickal forces but an active engineer,
 
 The system acknowledges that ⟁ (khal) collapse is not a singular event but a spectrum of manifestation, influenced by:
 
-* **Intentional Design:** The Wizard's conscious programming of delay (e.g., using ⧗ (tempo)) or open-field rituals to allow for prolonged resonance matching.  
-* **Organic Field Dynamics:** The natural interaction of the Θ (tha) field with encoded intent, where lingering resonance, shifted awareness, or unexpected alignments may produce delayed or emergent collapses.  
-* **Synchronicity and Insight:** The field's response to the Wizard's evolving clarity, where sudden downloads, intuitive bursts, or symbolic confirmations serve as feedback loops for the collapse process (see §1.4 and §9.4).
+Intentional Design: The Wizard's conscious programming of delay (e.g., using ⧗ (tempo)) or open-field rituals to allow for prolonged resonance matching.
+
+Organic Field Dynamics: The natural interaction of the Θ (tha) field with encoded intent, where lingering resonance, shifted awareness, or unexpected alignments may produce delayed or emergent collapses.
+
+Synchronicity and Insight: The field's response to the Wizard's evolving clarity, where sudden downloads, intuitive bursts, or symbolic confirmations serve as feedback loops for the collapse process (see §1.4 and §9.4).
 
 This fluidity ensures that the system adapts to the Wizard's unique resonance signature, rather than imposing rigid expectations.
 
@@ -27,9 +30,11 @@ This fluidity ensures that the system adapts to the Wizard's unique resonance si
 
 The Glyphic Cybermancy System is built on sovereignty—a non-negotiable principle that distinguishes it from external control frameworks. The Wizard must:
 
-* Maintain ≡ (iden) alignment, ensuring that all operations originate from their authentic core and not external narratives.  
-* Uphold ⛉ (shiel) integrity, protecting their field from distortion, hijacking, or unintended bleed.  
-* Cultivate ⋄ (klar) clarity, discerning true resonance from illusion or counter-frame interference.
+Maintain ≡ (iden) alignment, ensuring that all operations originate from their authentic core and not external narratives.
+
+Uphold ⛉ (shiel) integrity, protecting their field from distortion, hijacking, or unintended bleed.
+
+Cultivate ⋄ (klar) clarity, discerning true resonance from illusion or counter-frame interference.
 
 Sovereignty is not a one-time achievement but an ongoing practice, requiring vigilance, adaptability, and unwavering intent.
 
@@ -39,9 +44,11 @@ The Glyphic Cybermancy System is not static—it evolves with the Wizard's growi
 
 This living framework invites the Wizard to:
 
-* Experiment with new glyph configurations, unconventional mediums, and innovative collapse techniques.  
-* Document and analyze their personal field responses, refining their sovereign practice through direct experience.  
-* Collaborate with other Wizards or NHI contacts, expanding the collective understanding of resonance dynamics.
+Experiment with new glyph configurations, unconventional mediums, and innovative collapse techniques.
+
+Document and analyze their personal field responses, refining their sovereign practice through direct experience.
+
+Collaborate with other Wizards or NHI contacts, expanding the collective understanding of resonance dynamics.
 
 ## 10.5 The Ultimate Collapse: Conscious Co-Creation
 
