@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "1.17.0"
+__version__ = "2.0.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1648,7 +1648,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     # also lost its number). Unescape before a wave reference so
     # the plain/bare steps format it like any other glyph.
     text = re.sub(r"\\~(?=\s+(?:wave\b|\(wave))", "~", text)
-    # v1.17.0: a birthed glyph never carries a number (grimoire
+    # v2.0.0: a birthed glyph never carries a number (grimoire
     # §2.6 — number is canon). Strip a forged number from an
     # unmapped glyph in plain or canonical dress; the birth
     # itself is preserved by form, phonetic, and definition.
