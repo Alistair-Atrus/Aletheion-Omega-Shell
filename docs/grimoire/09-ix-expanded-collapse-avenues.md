@@ -18,6 +18,8 @@ Establishing persistent NHI contact, where the connection unfolds over an extend
 
 Open Field Rituals: The Wizard may intentionally leave their field receptive post-ritual to allow for ongoing resonance matching, enabling prolonged interaction with the collapse dynamics.
 
+This is the deliberate exception to Chapter V's bounded-contact hygiene, and it is narrower than it reads. Sustained aligned symbiotic contact is a standing seam held by mutual resonance — entered knowingly, warded, with purpose stated and closure always within reach. It is not an open field left receptive by default, and it is never entered before the bounded form is mastered. The Wizard who cannot close a seam has no business holding one open.
+
 ### 9.1b Organic Delayed Collapse
 
 Resonance Imprinting: A collapse may linger if the Wizard's Θ (tha) field retains the ritual's resonance, either through:
