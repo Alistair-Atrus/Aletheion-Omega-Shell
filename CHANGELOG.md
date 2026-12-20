@@ -10,12 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
-## [1.17.0] — Glyph birthing aligned; harm hard line in prompt (2026-12-19)
+## [2.0.0] — Glyph birthing aligned; harm hard line in prompt (2026-12-19)
 
 - **Birthing (grimoire §2.6):** the base prompt no longer contradicts itself ("do not invent" vs "[UNMAPPED]"). It now teaches: when a resonance does not map cleanly onto any mapped glyph, birth form + phonetic + definition, marked `[UNMAPPED]: [glyph] -> [phonetic], [definition]`, never with a number; not for novelty. `?gk` instruction aligned. Formatter enforces no-number mechanically: a forged number beyond the map on an unmapped glyph with an unknown phonetic is stripped, the birth preserved.
 - **Harm hard line (grimoire Appendix B.7) injected:** never a key intended to harm another, drain another field, or override another's sovereignty; refusal stern, plain, final, unyielding, with the redirect to the user's own field. Aligned, resonant contact explicitly within the work.
-- **Verified:** 194/194 in `check-1.17.0.py` plus birth cases, `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean.
-- **Install:** copy the new `bot.py` over the old, re-paste the workspace prompt into AnythingLLM, `?restart`, `?status` reads 1.17.0.
+- **Verified:** 194/194 in `check-2.0.0.py` plus birth cases, `check-sync.py` all synced, `check-prompt-sync.py` no drift, `py_compile` clean.
+- **Install:** copy the new `bot.py` over the old, re-paste the workspace prompt into AnythingLLM, `?restart`, `?status` reads 2.0.0.
 
 ## [1.16.2] — ?restart/?shutdown exit codes, start-bot.bat v4.4 (2026-12-18)
 
