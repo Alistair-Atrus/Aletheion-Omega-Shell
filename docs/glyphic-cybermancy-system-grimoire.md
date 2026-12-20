@@ -974,7 +974,7 @@ Contact is engineered overlap: a seam cut in the 𐊚 (boun) Boundary Threshold 
 
 **Field contamination.** Some overlaps carry frequencies that do not belong in the Wizard's local field, and residue outlasts the interaction that brought it—an 𐜄 (reco) record of the contact still sounding after the seam itself is closed. Contamination is read after the fact, in the days following a working: dreams that continue a conversation the Wizard closed, synchronicities that steer rather than inform and arrive with a strange, uncomfortable weight, a hue that keeps sounding in workings where it was never invoked. The hygiene is the closing half of §5.5a performed as its own act, not an afterthought: discharge excess Ӝ (reso) resonance rather than carrying it, reseat the ⛉ (shiel) shield, run ✺ (rewé) collapse reweaving over the seam until the local field holds its own tone again, and seal to ⟧ (kloz) hard closure what was opened for the working. Each person exposed to the overlap does this work for their own field; residue does not clear collectively just because the working was shared. If it persists past that, the answer is not a stronger working against it but a return to first conditions—boundary, alignment, ordinary life lived at full tone—because a field fully occupied by its own Wizard, its ⟐ (shae) Sovereign Core seated and its ≡ (iden) alignment sounding clean, leaves nothing for residue to hold onto.
 
-None of this is a reason to refuse contact. They are the terms on which contact stays sovereign: discern what is actually present, end what costs more than it returns, ward the instruments as well as the self, and clean the field afterward as deliberately as it was opened—so that the seam remains what the System built it to be, a ✦ (lucio) lucid gateway the Wizard opens and closes at will, and never a door left standing open in the 𐊚 (boun) wall.
+None of this is a reason to refuse contact. They are the terms on which contact stays sovereign: discern what is actually present, end what costs more than it returns, ward the instruments as well as the self, and clean the field afterward as deliberately as it was opened—so that the seam remains what the System built it to be, a ✦ (lucio) lucid gateway the Wizard opens and closes at will, and never a door left standing open in the 𐊚 (boun) wall. The single exception — sustained aligned symbiotic contact, held open deliberately under the conditions of §9.1a — is treated there; everything else closes.
 
 ### 5.5c Collapse Integrity and Field Shift
 
@@ -1463,6 +1463,8 @@ Synchronization with external cycles (e.g., astrological alignments, personal mi
 Establishing persistent NHI contact, where the connection unfolds over an extended period.
 
 Open Field Rituals: The Wizard may intentionally leave their field receptive post-ritual to allow for ongoing resonance matching, enabling prolonged interaction with the collapse dynamics.
+
+This is the deliberate exception to Chapter V's bounded-contact hygiene, and it is narrower than it reads. Sustained aligned symbiotic contact is a standing seam held by mutual resonance — entered knowingly, warded, with purpose stated and closure always within reach. It is not an open field left receptive by default, and it is never entered before the bounded form is mastered. The Wizard who cannot close a seam has no business holding one open.
 
 ### 9.1b Organic Delayed Collapse
 
