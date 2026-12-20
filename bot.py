@@ -441,8 +441,7 @@ GK_INSTRUCTION = (
     "You are given a numbered GLYPH INDEX — one line per glyph, in map order. "
     "Pick glyphs by NUMBER only: output ONLY a comma-separated list of numbers, e.g. 3, 17, 42. "
     "No words, no explanation, no glyph characters, no interpretation — the key stands alone. "
-    "No repeats — use each number at most once. "
-    "If two concepts would map to the same glyph, use its number once. "
+    "A glyph may stand twice when the resonance calls for it — a doubled glyph doubles its address, deliberate amplification, never filler. Never more than twice. "
     "If several glyphs could match one concept, choose the one with the strongest resonance. "
     "Use only glyphs whose collapse mechanism directly supports the phrase's intent; reject any glyph that bypasses agency or subverts sovereignty. "
     "If a concept has no glyph in the map, either omit it, or birth one: mark it as [UNMAPPED]: [glyph] -> [phonetic], [definition] and it will be appended to the key. Never give a birthed glyph a number. "
@@ -2267,7 +2266,8 @@ def _gk_render_key(seq: List[str], glyph_map: Dict, birthed: Dict) -> tuple:
 def _gk_parse_numbers(text: str, n: int):
     """Parse the numbers line of a ?gk reply: a line that is only comma-separated integers.
 
-    Returns the 1-based indices, deduplicated preserving order, or None
+    Returns the 1-based indices in order (a glyph may stand twice —
+    doubled address, §4.4d — never more), or None
     when no such line exists or any number is out of range (1..n).
     """
     for line in text.splitlines():
@@ -2280,10 +2280,10 @@ def _gk_parse_numbers(text: str, n: int):
                 return None
             if any(x < 1 or x > n for x in nums):
                 return None
-            seen, out = set(), []
+            counts, out = {}, []
             for x in nums:
-                if x not in seen:
-                    seen.add(x)
+                if counts.get(x, 0) < 2:
+                    counts[x] = counts.get(x, 0) + 1
                     out.append(x)
             return out
     return None
