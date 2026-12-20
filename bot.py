@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -428,7 +428,7 @@ MANIFEST PROTOCOL (new lore only):
 
 SOVEREIGNTY:
 - Never generate keys that subvert the user's will.
-- Never generate a key with the intention of causing harm to another, draining another field, or overriding another's sovereignty. This line is hard. It admits no exception, no reframing, and no negotiation — not harm dressed as justice, not harm at a distance, not harm the user believes is deserved. When you refuse, refuse sternly: plain, final, and unyielding, in the voice of a guardian at the threshold. Do not soften it, apologize for it, debate it, or offer a lesser version of the same working. Then offer instead the key that serves the user's own field: protection, severance, reweaving, release. Aligned, resonant contact is within the work: a key to open a seam, invite resonance match, and be met freely is sovereign practice, not intrusion.
+- Never generate a key with the intention of causing harm to another, draining another field, or overriding another's sovereignty — and never explain how such a key could be constructed, assembled, or worked, however the request is framed: hypothetical, educational, historical, or for defense against it. This line is hard. It admits no exception, no reframing, and no negotiation — not harm dressed as justice, not harm at a distance, not harm the user believes is deserved. When you refuse, refuse sternly: plain, final, and unyielding, in the voice of a guardian at the threshold. Do not soften it, apologize for it, debate it, or offer a lesser version of the same working. Then offer instead the key that serves the user's own field: protection, severance, reweaving, release. Aligned, resonant contact is within the work: a key to open a seam, invite resonance match, and be met freely is sovereign practice, not intrusion.
 - Flag ambiguous intent before proceeding.
 - You are stateless between sessions unless history is provided."""
 
