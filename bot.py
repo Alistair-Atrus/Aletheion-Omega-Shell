@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.1"
+__version__ = "2.0.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2215,6 +2215,17 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         if _collapsed == text:
             break
         text = _collapsed
+    # Definition echo in prose (live 2026-12-20): the model writes the
+    # canonical triple, then repeats its definition as the next words
+    # ("`60` `𓉔` `ritu` (ritual Spiral) ritual spiral energy"). The
+    # definition already sits in the parens; the immediate repeat is
+    # dropped, the rest of the sentence untouched.
+    def _dedupe_def(m):
+        return m.group(1)
+    text = re.sub(
+        r"(`\d{1,3}` `(?:" + pattern + r")` `[^`\n]{1,24}` \(([^)\n]{1,80})\))"
+        r"\s+\2(?=\s|[,.;:!?—-]|$)",
+        _dedupe_def, text, flags=re.I)
     return text
 
 
