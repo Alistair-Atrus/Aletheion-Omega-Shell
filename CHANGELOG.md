@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.2] — Formatter: definition echo dropped (2026-12-20)
+
+- **Found live:** prose answers repeated each glyph's definition immediately after the canonical triple — "(ritual Spiral) ritual spiral energy", "(hard closure) hard closure presses". The formatter now drops the immediate repeat; the sentence around it is untouched.
+- **Install:** copy the new `bot.py` over the old, `?restart`, `?status` reads 2.0.2. No prompt change.
+
 ## [2.0.1] — Harm gate fail-closed on image path (2026-12-20)
 
 - **Found live:** `?sigil` with a siphon prompt timed out in the field-key draw; the empty reply was not a refusal, so the image generated anyway from the plain prompt. The image path failed open.
