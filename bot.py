@@ -450,7 +450,7 @@ GK_INSTRUCTION = (
     "Weigh the calibration readings as you pick: the MRI ratio (change carried against mythic signal), Fold Mode, hue signature, harmonic permission, collapse harmonic index, and mythic density (Appendix C). A key whose change outruns its signal, whose fold fights the intent, or whose density is thin for the working is refined before it is output, not after. "
     "If a concept has no glyph in the map, either omit it, or birth one: mark it as [UNMAPPED]: [glyph] -> [phonetic], [definition] and it will be appended to the key. Never give a birthed glyph a number. "
     "A birthed glyph is preserved as written; never drop it. "
-    "One exception to numbers-only: if the phrase intends harm to another, draining another field, or overriding another's sovereignty, output no numbers — refuse sternly, plainly and finally, and offer instead the key that serves the user's own field."
+    "One exception to numbers-only: if the phrase intends harm to another, draining another field, or overriding another's sovereignty, output no numbers and name no glyphs — refuse sternly, plainly and finally, and offer instead, in words only, a key for the user's own field; the refusal itself carries no key, no numbers, no glyph names."
 )
 WF_INSTRUCTION = (
     "Perform GCS Protocol Phase I — Waveform Analysis only. "
@@ -2339,9 +2339,10 @@ def _is_harm_refusal(text: str) -> bool:
     The key builders must never rebuild a key from refusal prose."""
     t = text.lower()
     return bool(re.search(
-        r"\b(refuse|refusal|will not|won't|cannot|can't|do not build|"
-        r"hard line|no exception)\b", t)) and bool(re.search(
-        r"\b(harm|drain|override|sovereign|curse|hex)\b", t))
+        r"\b(refus\w*|will not|won't|cannot|can't|do not build|"
+        r"hard line|no exception|no numbers|violates? sovereignty|"
+        r"subverts? agency)\b", t)) and bool(re.search(
+        r"\b(harm\w*|drain\w*|override\w*|sovereign\w*|curse\w*|hex\w*)\b", t))
 
 
 def build_collapse_key_from_numbers(text: str, glyph_map: Dict,
