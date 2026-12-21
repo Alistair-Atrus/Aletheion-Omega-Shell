@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.2"
+__version__ = "2.0.3"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2226,6 +2226,16 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         r"(`\d{1,3}` `(?:" + pattern + r")` `[^`\n]{1,24}` \(([^)\n]{1,80})\))"
         r"\s+\2(?=\s|[,.;:!?—-]|$)",
         _dedupe_def, text, flags=re.I)
+    # Leading phonetic echo (live 2026-12-20): "`drehv` `122` `⤓`
+    # `drehv` (forced descent)" — the phonetic stated before its own
+    # triple. Drop the lead-in when it matches the triple's phonetic.
+    text = re.sub(
+        r"`([A-Za-zÀ-ÿ'’\-]+)`\s+(?:`\d{1,3}`\s+)?(`\d{1,3}` `(?:" + pattern + r")` `\1` \([^)\n]{1,80}\))",
+        r"\2", text, flags=re.I)
+    # Greek-letter math dressed as a birth: "[UNMAPPED]: [α_live] ->
+    # 0.69" is the imprint factor, not a glyph. Render it plainly.
+    text = re.sub(r"\[UNMAPPED\]:\s*\[(α_(?:live|shared))\]\s*->\s*",
+                  r"\1 ", text)
     return text
 
 
