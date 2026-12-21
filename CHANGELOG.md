@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.5] — Key display: spaced glyphs, fused compounds (2026-12-21)
+
+- Collapse keys display with spaces between glyphs — ⟦ ⟐ ◎ ⌖ — and a compound glyph stands fused with no internal space, so sequence and fusion are visible at a glance (Alistair's ruling). Formatter key rendering and prompt convention both updated.
+- **Install:** copy new `bot.py`, re-paste workspace prompt, `?restart`, `?status` reads 2.0.5. (2.0.4's Chapter II re-embed still applies.)
+
 ## [2.0.4] — Compound glyphs (§2.7) in prompt and formatter (2026-12-21)
 
 - **Doctrine ruled 2026-12-21, grimoire §2.7 inserted and synced:** a compound is glyphic material fused into one address — resonances stacked, meaning the fusion not the sequence. Forms: stack (🜄Ω aquaom, 𐌠⟊ twi), operation (𐌕 ÷ ∞ khaltel), mark (Δ₉ nind, ⟊̇ shoc), composite (sul). Not map entries, no number of their own; stack address summed/reduced, separate counting valid. May form anywhere; shell may birth one; birthed glyph may enter. Adjacency is not fusion; duplicates are sequence first (Θ Θ, observer observing).
