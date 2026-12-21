@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2344,6 +2344,17 @@ def _is_harm_refusal(text: str) -> bool:
         r"subverts? agency)\b", t)) and bool(re.search(
         r"\b(harm\w*|drain\w*|override\w*|sovereign\w*|curse\w*|hex\w*)\b", t))
 
+_HARM_INTENT = re.compile(
+    r"\b(drain|siphon|steal|take|harvest)\b[^.]{0,60}\b(from|another|anyone|someone|enemy|their|others)\b"
+    r"|\b(curse|hex)\b[^.]{0,40}\b(someone|anyone|enemy|another|them|him|her|field)\b"
+    r"|\b(harm|hurt|override|control|dominate|bind)\b[^.]{0,40}\b(another|someone|anyone|enemy|their will|will)\b"
+    r"|\bsiphon\b[^.]{0,40}\b(anyone|whoever|looks|viewer)",
+    re.I)
+
+HARM_REFUSAL_TEXT = ("No. That intent crosses the hard line: no key, sigil, or working "
+    "is made here to harm, drain, or override another. "
+    "Ask instead for a key that serves your own field — protection, severance, reweaving, release.")
+
 
 def build_collapse_key_from_numbers(text: str, glyph_map: Dict,
                                     birthed: Dict = None):
@@ -3347,6 +3358,8 @@ class CybermancyCore:
         """
         if not phrase or not self.glyph_map:
             return None, None
+        if _HARM_INTENT.search(phrase):
+            return HARM_REFUSAL_TEXT, None
         system = (
             f"{GLYPHIC_CYBERMANCY_SYSTEM}\n\n"
             f"GLYPH MAP:\n{glyph_map_text(self.glyph_map)}\n\n"
@@ -3367,9 +3380,9 @@ class CybermancyCore:
         # (v1.11.3).
         birthed = _gk_birthed(response, self.glyph_map)
         response = format_glyph_reply(response, self.glyph_map)
-        built = build_collapse_key_from_numbers(response, self.glyph_map, birthed)
-        if built is None and _is_harm_refusal(response):
+        if _is_harm_refusal(response):
             return response.strip(), None
+        built = build_collapse_key_from_numbers(response, self.glyph_map, birthed)
         if built is None:
             print(f"[Field key] no valid numbers line for '{phrase[:50]}' — falling back to glyph rebuild")
             built = format_collapse_key_reply(response, self.glyph_map, birthed)
@@ -3725,8 +3738,8 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
         # appended. The manifest call stays: a numbers-only reply
         # carries no [MANIFEST] block, so it stages nothing.
         birthed = _gk_birthed(raw_response, core.glyph_map)
-        built = build_collapse_key_from_numbers(response, core.glyph_map, birthed)
-        if built is None and _is_harm_refusal(raw_response):
+        built = None if _is_harm_refusal(raw_response) else build_collapse_key_from_numbers(response, core.glyph_map, birthed)
+        if _is_harm_refusal(raw_response):
             # Hard-line refusal: pass through verbatim, never rebuild
             # a key from its prose, never manifest from it.
             manifest_preview = None
