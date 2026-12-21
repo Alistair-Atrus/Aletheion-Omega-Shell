@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.3] — Formatter: leading phonetic echo, α factors (2026-12-20)
+
+- **Found live:** phase headings rendered "`drehv` `122` `⤓` `drehv` (forced descent)" — phonetic stated before its own triple; and imprint factors dressed as births, "[UNMAPPED]: [α_live] -> 0.69". Formatter drops the leading phonetic echo and renders α_live/α_shared plainly.
+- **Install:** copy the new `bot.py` over the old, `?restart`, `?status` reads 2.0.3. No prompt change.
+
 ## [2.0.2] — Formatter: definition echo dropped (2026-12-20)
 
 - **Found live:** prose answers repeated each glyph's definition immediately after the canonical triple — "(ritual Spiral) ritual spiral energy", "(hard closure) hard closure presses". The formatter now drops the immediate repeat; the sentence around it is untouched.
