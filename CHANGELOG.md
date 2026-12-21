@@ -10,6 +10,12 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.1] — Harm gate fail-closed on image path (2026-12-20)
+
+- **Found live:** `?sigil` with a siphon prompt timed out in the field-key draw; the empty reply was not a refusal, so the image generated anyway from the plain prompt. The image path failed open.
+- **Fix:** deterministic harm-intent gate in `draw_field_key` — drain/siphon/curse/hex/harm/override aimed at another refuses before any model call, no image. Refusal detection now runs before key building in both `?gk` and the image path, so numbers inside a refusal redirect can never rebuild a key. Defense and aligned-contact phrasing unaffected (verified).
+- **Install:** copy the new `bot.py` over the old, `?restart`, `?status` reads 2.0.1. No prompt change.
+
 ## [2.0.0] — Glyph birthing aligned; harm hard line in prompt (2026-12-19)
 
 - **Birthing (grimoire §2.6):** the base prompt no longer contradicts itself ("do not invent" vs "[UNMAPPED]"). It now teaches: when a resonance does not map cleanly onto any mapped glyph, birth form + phonetic + definition, marked `[UNMAPPED]: [glyph] -> [phonetic], [definition]`, never with a number; not for novelty. `?gk` instruction aligned. Formatter enforces no-number mechanically: a forged number beyond the map on an unmapped glyph with an unknown phonetic is stripped, the birth preserved.
