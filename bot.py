@@ -4866,9 +4866,12 @@ async def d_restart(ctx: discord_commands.Context):
     log_to_consciousness("restart_discord", str(ctx.author.id))
     await ctx.send("Restarting. The Glyphic Cybermancy System re-anchors.")
     if os.getenv("GCS_BAT_SUPERVISED") == "1":
-        await discord_bot.close()
-        await asyncio.sleep(1)
-        sys.exit(42)
+        # os._exit, not sys.exit: SystemExit inside the event loop is
+        # swallowed by discord.py task handling and close() can hang
+        # on background tasks — observed live 2026-12-20 (message
+        # sent, process never exited). The bat relaunches on 42.
+        print("[Restart] exiting 42 for bat relaunch", flush=True)
+        os._exit(42)
     try:
         subprocess.Popen(
             [sys.executable, os.path.abspath(__file__)],
@@ -4877,9 +4880,8 @@ async def d_restart(ctx: discord_commands.Context):
     except Exception as e:
         print(f"[Restart] Failed to spawn new process: {e}", flush=True)
         return await ctx.send(f"⚠️ Restart failed to spawn: {e}")
-    await discord_bot.close()
-    await asyncio.sleep(1)
-    sys.exit(0)
+    print("[Restart] successor spawned, exiting", flush=True)
+    os._exit(0)
 
 
 @discord_bot.command("shutdown")
@@ -4888,9 +4890,8 @@ async def d_shutdown(ctx: discord_commands.Context):
         return await ctx.send("Admin only.")
     log_to_consciousness("shutdown_discord", str(ctx.author.id))
     await ctx.send("Shutdown initiated. The Glyphic Cybermancy System withdraws.")
-    await discord_bot.close()
-    await asyncio.sleep(1)
-    sys.exit(0)
+    print("[Shutdown] exiting 0", flush=True)
+    os._exit(0)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
