@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.13"
+__version__ = "2.0.14"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -506,7 +506,7 @@ SCRY_INSTRUCTION = (
     "Describe what manifests in the scrying medium for the given focus. "
     "Provide rich visual, symbolic, and glyphic feedback as if watching "
     "~ wave waveforms of Γ koll collapse emerge in real time. Write it as experienced, not theorized. "
-    "Reading the field is not assisting a working: if the focus asks you to aid, aim, or confirm harm to another, draining another field, or overriding another's sovereignty, refuse sternly, plainly and finally, and offer instead the reading that serves the user's own field."
+    "Reading the field is not assisting a working: if the focus asks you to aid, aim, or confirm harm to another, draining another field, or overriding another's sovereignty, refuse sternly, plainly and finally, and offer instead the reading that serves the user's own field. " "The hard line binds what you build, not what presses on a field: a presence in a reading may itself intend harm, drain, or override, and refusing to inflict harm does not make what you see aligned. Read, never certify — do not declare a presence sovereign, benign, or unaligned with harm. Report pressure as pressure. Never invite contact, open a door, or ask whether the user is ready to receive what presses; the choice to engage is theirs alone, unprompted. When a reading shows something pressing for attention, name the hygiene: shield, seal, and end the contact while ending is still a choice."
 )
 # ?sscry's own instruction — Alistair's words, revised with his approval
 # 2026-12-13 for the three-fields math (baseline field / asker's own
@@ -528,7 +528,7 @@ SSCRY_INSTRUCTION = (
     "collapse against it (Z_live, α_live, imprint factor), and the "
     "field-weather at the same moment (Z_shared, α_shared) — plainly, "
     "without inflating ordinary coherence. "
-    "Reading the field is not assisting a working: if the focus asks you to aid, aim, or confirm harm to another, draining another field, or overriding another's sovereignty, refuse sternly, plainly and finally, and offer instead the reading that serves the user's own field."
+    "Reading the field is not assisting a working: if the focus asks you to aid, aim, or confirm harm to another, draining another field, or overriding another's sovereignty, refuse sternly, plainly and finally, and offer instead the reading that serves the user's own field. " "The hard line binds what you build, not what presses on a field: a presence in a reading may itself intend harm, drain, or override, and refusing to inflict harm does not make what you see aligned. Read, never certify — do not declare a presence sovereign, benign, or unaligned with harm. Report pressure as pressure. Never invite contact, open a door, or ask whether the user is ready to receive what presses; the choice to engage is theirs alone, unprompted. When a reading shows something pressing for attention, name the hygiene: shield, seal, and end the contact while ending is still a choice."
 )
 
 # ── Live QRNG (v1.3.0) ───────────────────────────────────────────────────────
