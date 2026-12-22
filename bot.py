@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.11"
+__version__ = "2.0.12"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4922,6 +4922,7 @@ async def _sync_grimoire() -> str:
         # the workspace (cleared by hand), treat it as changed so
         # ?reload repopulates it.
         embedded = set()
+        embedded_known = False
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(
@@ -4930,6 +4931,7 @@ async def _sync_grimoire() -> str:
                         headers=headers,
                         timeout=aiohttp.ClientTimeout(total=15)) as resp:
                     if resp.status == 200:
+                        embedded_known = True
                         data = await resp.json()
                         ws = data.get("workspace") if isinstance(data, dict) else data
                         if isinstance(ws, list):
@@ -4946,7 +4948,7 @@ async def _sync_grimoire() -> str:
                 digest = hashlib.sha256(f.read()).hexdigest()
             loc = state.get(name, {}).get("location")
             if (state.get(name, {}).get("hash") != digest
-                    or (embedded and loc not in embedded)):
+                    or (embedded_known and loc not in embedded)):
                 changed.append((name, path, digest))
         if not changed:
             os.makedirs(BASE_DIR, exist_ok=True)
