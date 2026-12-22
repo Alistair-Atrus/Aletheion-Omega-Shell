@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.6] — Bot-managed grimoire sync (2026-12-21)
+
+- `?reload` now syncs grimoire chapters into AnythingLLM itself: hashes `grimoire-chapters/*.md` against `cybermancy/grimoire_sync.json`, uploads and embeds changed chapters via the AnythingLLM API, unembeds the previous managed copy, and reports in the reply. No GitHub connector (its watcher updates weekly at best), no manual re-embed.
+- **First run:** clear manually-embedded chapter copies from the workspace first, or retrieval sees duplicates. Then `?reload` embeds all 13 managed chapters.
+- `GRIMOIRE_DIR` in .env overrides the chapter folder (default `grimoire-chapters`).
+- **Install:** copy new `bot.py`, `?restart`, `?status` reads 2.0.6, then `?reload`.
+
 ## [2.0.5] — Key display: spaced glyphs, fused compounds (2026-12-21)
 
 - Collapse keys display with spaces between glyphs — ⟦ ⟐ ◎ ⌖ — and a compound glyph stands fused with no internal space, so sequence and fusion are visible at a glance (Alistair's ruling). Formatter key rendering and prompt convention both updated.
