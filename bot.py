@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.10"
+__version__ = "2.0.11"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4594,7 +4594,11 @@ async def d_zx(ctx: discord_commands.Context, *, message: str = ""):
 
 # ── Discord: Admin ─────────────────────────────────────────────────────────────
 
+_PROMPT_SYNC_DETAIL = ""
+
+
 async def _sync_workspace_prompt() -> bool:
+    global _PROMPT_SYNC_DETAIL
     """Push the current glyph map into the AnythingLLM workspace system
     prompt (openAiPrompt) via POST /api/v1/workspace/{slug}/update, so a
     glyph added or removed reaches Qwen without anyone re-pasting the
@@ -4607,6 +4611,7 @@ async def _sync_workspace_prompt() -> bool:
     True on success. Never raises: on any failure it returns False and
     the caller tells the user to re-paste manually."""
     if not ANYTHINGLLM_API_KEY or not ANYTHINGLLM_WORKSPACE:
+        _PROMPT_SYNC_DETAIL = "no AnythingLLM key/workspace"
         return False
     headers = {"Authorization": f"Bearer {ANYTHINGLLM_API_KEY}",
                "content-type": "application/json"}
@@ -4617,6 +4622,7 @@ async def _sync_workspace_prompt() -> bool:
             async with session.get(url, headers=headers,
                                    timeout=aiohttp.ClientTimeout(total=15)) as resp:
                 if resp.status != 200:
+                    _PROMPT_SYNC_DETAIL = f"GET workspace {resp.status}"
                     print(f"[workspace-prompt] GET workspace failed ({resp.status})")
                     return False
                 data = await resp.json()
@@ -4654,6 +4660,7 @@ async def _sync_workspace_prompt() -> bool:
                 with open(staged, encoding="utf-8") as f:
                     prompt = f.read()
             if not prompt:
+                _PROMPT_SYNC_DETAIL = "no prompt found (staged file missing and workspace empty)"
                 print("[workspace-prompt] no openAiPrompt in workspace")
                 return False
             core = _d_core()
@@ -4665,6 +4672,7 @@ async def _sync_workspace_prompt() -> bool:
             start = prompt.find(start_marker)
             end = prompt.find(end_marker)
             if start < 0 or end < 0 or end <= start:
+                _PROMPT_SYNC_DETAIL = f"map anchors not found (start={start}, end={end})"
                 print("[workspace-prompt] map anchors not found, not updating")
                 return False
             start_eol = prompt.find("\n", start)
@@ -4677,11 +4685,12 @@ async def _sync_workspace_prompt() -> bool:
                                     headers=headers,
                                     timeout=aiohttp.ClientTimeout(total=15)) as resp:
                 if resp.status != 200:
-                    print(f"[workspace-prompt] POST update failed ({resp.status}): "
-                          f"{(await resp.text())[:200]}")
+                    _PROMPT_SYNC_DETAIL = f"POST update {resp.status}: {(await resp.text())[:160]}"
+                    print(f"[workspace-prompt] POST update failed ({resp.status})")
                     return False
             return True
     except Exception as e:
+        _PROMPT_SYNC_DETAIL = f"error: {e}"
         print(f"[workspace-prompt] sync error: {e}")
         return False
 
@@ -5012,7 +5021,7 @@ async def d_reload(ctx: discord_commands.Context):
     grimoire_report = await _sync_grimoire()
     log_to_consciousness("reload", str(ctx.author.id))
     note = ("Workspace prompt synced." if synced
-            else "⚠️ Workspace prompt could not be synced — please re-paste it into AnythingLLM.")
+            else f"⚠️ Workspace prompt could not be synced ({_PROMPT_SYNC_DETAIL}).")
     await ctx.send(f"✅ {len(_d_core().glyph_map)} glyphs, {len(_d_core().lore_contexts)} lore contexts.\n{note}\n{grimoire_report}")
 
 
