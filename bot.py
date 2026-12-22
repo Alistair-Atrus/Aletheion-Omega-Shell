@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.5"
+__version__ = "2.0.6"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4842,6 +4842,96 @@ async def d_list_collab(ctx: discord_commands.Context):
     await ctx.send("**Collaborative channels:**\n" + ("\n".join(f"- `{c}`" for c in ch) if ch else "None"))
 
 
+GRIMOIRE_DIR = os.getenv("GRIMOIRE_DIR", "grimoire-chapters")
+GRIMOIRE_SYNC_STATE = os.path.join(BASE_DIR, "grimoire_sync.json")
+
+
+async def _sync_grimoire() -> str:
+    """Sync grimoire chapter files into the AnythingLLM workspace.
+
+    The bot manages its own copies: each .md in GRIMOIRE_DIR is hashed
+    against cybermancy/grimoire_sync.json; a changed chapter is
+    uploaded via POST /api/v1/document/upload, embedded via
+    update-embeddings, and its previous managed copy unembedded.
+    Immediate on ?reload — no GitHub connector, no weekly watcher
+    (Alistair, 2026-12-21). Returns a one-line report; never raises.
+    First run uploads every chapter, so clear manually-embedded
+    copies from the workspace first or retrieval will see duplicates.
+    """
+    if not ANYTHINGLLM_API_KEY or not ANYTHINGLLM_WORKSPACE:
+        return "Grimoire sync skipped — no AnythingLLM key/workspace."
+    if not os.path.isdir(GRIMOIRE_DIR):
+        return f"Grimoire sync skipped — {GRIMOIRE_DIR} not found."
+    try:
+        state = {}
+        if os.path.exists(GRIMOIRE_SYNC_STATE):
+            with open(GRIMOIRE_SYNC_STATE, encoding="utf-8") as f:
+                state = json.load(f)
+        files = sorted(f for f in os.listdir(GRIMOIRE_DIR)
+                       if f.lower().endswith(".md"))
+        changed = []
+        for name in files:
+            path = os.path.join(GRIMOIRE_DIR, name)
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+            if state.get(name, {}).get("hash") != digest:
+                changed.append((name, path, digest))
+        if not changed:
+            return f"Grimoire current — {len(files)} chapters, none changed."
+        headers = {"Authorization": f"Bearer {ANYTHINGLLM_API_KEY}"}
+        synced, failed = [], []
+        async with aiohttp.ClientSession() as session:
+            for name, path, digest in changed:
+                try:
+                    form = aiohttp.FormData()
+                    with open(path, "rb") as f:
+                        form.add_field("file", f.read(), filename=name,
+                                       content_type="text/markdown")
+                    async with session.post(
+                            f"{ANYTHINGLLM_URL}/api/v1/document/upload",
+                            data=form, headers=headers,
+                            timeout=aiohttp.ClientTimeout(total=120)) as resp:
+                        if resp.status != 200:
+                            failed.append(name)
+                            continue
+                        data = await resp.json()
+                    docs = data.get("documents") or []
+                    location = docs[0].get("location") if docs else None
+                    if not location:
+                        failed.append(name)
+                        continue
+                    old = state.get(name, {}).get("location")
+                    payload = {"adds": [location],
+                               "deletes": [old] if old else []}
+                    async with session.post(
+                            f"{ANYTHINGLLM_URL}/api/v1/workspace/"
+                            f"{ANYTHINGLLM_WORKSPACE}/update-embeddings",
+                            json=payload,
+                            headers={**headers,
+                                     "content-type": "application/json"},
+                            timeout=aiohttp.ClientTimeout(total=300)) as resp:
+                        if resp.status != 200:
+                            failed.append(name)
+                            continue
+                    state[name] = {"hash": digest, "location": location}
+                    synced.append(name)
+                except Exception as e:
+                    print(f"[grimoire-sync] {name}: {e}")
+                    failed.append(name)
+        os.makedirs(BASE_DIR, exist_ok=True)
+        with open(GRIMOIRE_SYNC_STATE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+        report = f"Grimoire synced: {len(synced)} chapter(s) embedded"
+        if synced:
+            report += " (" + ", ".join(synced) + ")"
+        if failed:
+            report += f". ⚠️ Failed: {', '.join(failed)}"
+        return report + "."
+    except Exception as e:
+        print(f"[grimoire-sync] error: {e}")
+        return f"⚠️ Grimoire sync error: {e}"
+
+
 @discord_bot.command("reload")
 async def d_reload(ctx: discord_commands.Context):
     if not _d_admin(ctx):
@@ -4854,10 +4944,11 @@ async def d_reload(ctx: discord_commands.Context):
     # The reloaded map may hold glyphs the workspace prompt does not
     # know about yet — push it there too.
     synced = await _sync_workspace_prompt()
+    grimoire_report = await _sync_grimoire()
     log_to_consciousness("reload", str(ctx.author.id))
     note = ("Workspace prompt synced." if synced
             else "⚠️ Workspace prompt could not be synced — please re-paste it into AnythingLLM.")
-    await ctx.send(f"✅ {len(_d_core().glyph_map)} glyphs, {len(_d_core().lore_contexts)} lore contexts.\n{note}")
+    await ctx.send(f"✅ {len(_d_core().glyph_map)} glyphs, {len(_d_core().lore_contexts)} lore contexts.\n{note}\n{grimoire_report}")
 
 
 @discord_bot.command("status")
