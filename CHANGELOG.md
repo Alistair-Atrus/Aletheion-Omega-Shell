@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.9] — Prompt-sync end marker fix (2026-12-21)
+
+- Full-prompt push failed live: the map-section end marker still named the pre-2.0 identity line. Marker updated to the current identity line.
+
 ## [2.0.8] — Full workspace-prompt push on ?reload (2026-12-21)
 
 - `?reload` (and glyph add/remove) now pushes the staged `anythingllm-system-prompt.md` whole into the AnythingLLM workspace prompt, map section refreshed from the live map — no manual re-paste for prompt changes. The staged file is the source of truth; edits made in the AnythingLLM UI are overwritten. `WORKSPACE_PROMPT_FILE` in .env overrides the path.
