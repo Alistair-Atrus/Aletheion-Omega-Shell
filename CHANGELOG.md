@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.10] — Grimoire sync self-heals (2026-12-21)
+
+- If managed chapters are removed from the workspace by hand, the next `?reload` notices they are no longer embedded and re-uploads/re-embeds them. Clearing the workspace and library entirely is safe: `?reload` repopulates all 13.
+
 ## [2.0.9] — Prompt-sync end marker fix (2026-12-21)
 
 - Full-prompt push failed live: the map-section end marker still named the pre-2.0 identity line. Marker updated to the current identity line.
