@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.13] — Prompt anchors flexible (2026-12-21)
+
+- Map-section anchors accept the current and legacy identity lines, falling back to the IDENTITY heading.
+
 ## [2.0.12] — Grimoire self-heal on empty workspace (2026-12-21)
 
 - Live bug: workspace cleared, `?reload` reported "current" and embedded nothing — the missing-copy check required a non-empty embedded set. Now a successful workspace read with zero embedded chapters re-embeds all 13.
