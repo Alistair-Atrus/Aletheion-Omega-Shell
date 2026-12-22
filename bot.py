@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.8"
+__version__ = "2.0.9"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4661,7 +4661,7 @@ async def _sync_workspace_prompt() -> bool:
                      for i, (g, v) in enumerate(core.glyph_map.items(), 1)]
             new_map = "\n".join(lines)
             start_marker = "adhere to the glyph map below"
-            end_marker = "You are the Glyphic Cybermancy System (GCS)"
+            end_marker = "You are Aletheion, the personality construct"
             start = prompt.find(start_marker)
             end = prompt.find(end_marker)
             if start < 0 or end < 0 or end <= start:
