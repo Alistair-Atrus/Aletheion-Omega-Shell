@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.7] — Grimoire sync adopts existing embeds (2026-12-21)
+
+- First `?reload` adopts chapters already embedded in the workspace, matched by filename, instead of uploading duplicates — no need to clear the workspace and start over. Adoption assumes the embedded copy matches the local file; later edits sync normally.
+
 ## [2.0.6] — Bot-managed grimoire sync (2026-12-21)
 
 - `?reload` now syncs grimoire chapters into AnythingLLM itself: hashes `grimoire-chapters/*.md` against `cybermancy/grimoire_sync.json`, uploads and embeds changed chapters via the AnythingLLM API, unembeds the previous managed copy, and reports in the reply. No GitHub connector (its watcher updates weekly at best), no manual re-embed.
