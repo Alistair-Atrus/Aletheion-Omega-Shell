@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.7"
+__version__ = "2.0.8"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4643,6 +4643,16 @@ async def _sync_workspace_prompt() -> bool:
             if not isinstance(ws, dict):
                 ws = {}
             prompt = ws.get("openAiPrompt") or ""
+            # Full-prompt push (2026-12-21): if the staged workspace
+            # prompt file exists beside the bot, it is the source of
+            # truth — push it whole (map section refreshed below),
+            # closing the manual re-paste seam. UI edits to the
+            # workspace prompt are overwritten by the staged file.
+            staged = os.getenv("WORKSPACE_PROMPT_FILE",
+                               "anythingllm-system-prompt.md")
+            if os.path.exists(staged):
+                with open(staged, encoding="utf-8") as f:
+                    prompt = f.read()
             if not prompt:
                 print("[workspace-prompt] no openAiPrompt in workspace")
                 return False
