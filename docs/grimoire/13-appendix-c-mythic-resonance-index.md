@@ -12,7 +12,7 @@ MRI = (Ω × Δx) / Ξ
 
 Use it as a reference when generating and calibrating keys: report the three components, then the index as a ratio, not a score. When the change in the numerator outruns the signal in the denominator, the key is pushing more change than its signal can carry—refine the focus. When the signal is ample for the change, the key holds.
 
-NNote on Δx: Δx is the formula's own variable—the change itself, not a single glyph. Its closest glyphic expression in the current map is ∆ (chan) Change Vector: the triadic apex, the vector along which the present state becomes the intended outcome.
+Note on Δx: Δx is the formula's own variable—the change itself, not a single glyph. Its closest glyphic expression in the current map is ∆ (chan) Change Vector: the triadic apex, the vector along which the present state becomes the intended outcome.
 
 ## The calibration readings
 
@@ -22,7 +22,7 @@ The MRI does not stand alone. Five further readings are taken with it, each qual
 
 **Hue signature** — the hue domain the composite resonance sounds in, and where within that domain it stands. A hue is a frequency strong enough to become its own domain: a band uncollapsed awareness can inhabit, and to which alignment can be tuned. Hue is not limited to this density stream, and it is not a colour; what colour a hue is perceived as is arbitrary and subjective, a translation made by the observer's own alignment and the stream they walk through. Nothing is pre-assigned, in the map or anywhere else. A number can point to a hue — roots that harmonize, digit-sum paths that converge, master numbers anchoring the working — and a glyph can carry traits of a hue, or point to it through its archetype, but neither defines it. The signature is read from all of it sounding together: number, glyph, tone, intention, and alignment. Whether the glyphs harmonize within the domain or clash across its edges is the coherence question; two keys may sound in the same hue at opposite microtones and be opposite workings, so where in the band a key stands matters as much as the band itself.
 
-**Harmonic permission status** — whether the field permits the collapse the key asks for: permitted (the stream already leans that way), contested (the stream pushes back; the key must carry more signal or wait), or refused (the alignment is not there and forcing it would be override). A refused permission is information, not an obstacle to batter through.
+**Harmonic accord** — whether the field is in accord with the collapse the key asks for: accordant (the stream already leans that way), contested (the stream pushes back; the key must carry more signal or wait), or refused (the alignment is not there and forcing it would be override). A refusal is information, not an obstacle to batter through.
 
 **Collapse harmonic index (CHI)** — how cleanly the glyphs' harmonics stack: whether each glyph reinforces the others' frequencies or cancels them. High CHI is a chord; low CHI is noise wearing a key's shape.
 

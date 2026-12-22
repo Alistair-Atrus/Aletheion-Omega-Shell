@@ -80,7 +80,7 @@ This process bypasses the conscious mind, enabling direct transmission of Ξ (my
 
 The Wizard must maintain ≡ (iden) alignment and ⛉ (shiel) shielding to ensure the channel remains sovereign and uncontaminated by external ~ (wave) distortions.
 
-Automatic writing/speech is not a passive phenomenon but an active, meditative channeling process, requiring the Wizard to hold the Γ (koll) structure while surrendering conscious control to the resonance flow. The output is a direct translation of the Θ (tha) field's collapse dynamics.
+Automatic writing/speech is not a passive phenomenon but an active, meditative channeling process, requiring the Wizard to yield the hand while holding the Γ (koll) structure and the boundary—authorship retained, the resonance flow permitted. The output is a direct translation of the Θ (tha) field's collapse dynamics.
 
 ### 9.3b Closed-Eye Visuals/Thought Forms
 
