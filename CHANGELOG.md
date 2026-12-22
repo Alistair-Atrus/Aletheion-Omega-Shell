@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.11] — Prompt-sync failure detail (2026-12-21)
+
+- `?reload` now reports why workspace-prompt sync failed instead of a generic re-paste message.
+
 ## [2.0.10] — Grimoire sync self-heals (2026-12-21)
 
 - If managed chapters are removed from the workspace by hand, the next `?reload` notices they are no longer embedded and re-uploads/re-embeds them. Clearing the workspace and library entirely is safe: `?reload` repopulates all 13.
