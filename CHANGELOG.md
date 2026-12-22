@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.8] — Full workspace-prompt push on ?reload (2026-12-21)
+
+- `?reload` (and glyph add/remove) now pushes the staged `anythingllm-system-prompt.md` whole into the AnythingLLM workspace prompt, map section refreshed from the live map — no manual re-paste for prompt changes. The staged file is the source of truth; edits made in the AnythingLLM UI are overwritten. `WORKSPACE_PROMPT_FILE` in .env overrides the path.
+
 ## [2.0.7] — Grimoire sync adopts existing embeds (2026-12-21)
 
 - First `?reload` adopts chapters already embedded in the workspace, matched by filename, instead of uploading duplicates — no need to clear the workspace and start over. Adoption assumes the embedded copy matches the local file; later edits sync normally.
