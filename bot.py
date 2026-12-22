@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.9"
+__version__ = "2.0.10"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4909,12 +4909,35 @@ async def _sync_grimoire() -> str:
                                                        "location": docpath}
             except Exception as e:
                 print(f"[grimoire-sync] adoption pass: {e}")
+        # Self-healing: if a managed copy is no longer embedded in
+        # the workspace (cleared by hand), treat it as changed so
+        # ?reload repopulates it.
+        embedded = set()
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                        f"{ANYTHINGLLM_URL}/api/v1/workspace/"
+                        f"{ANYTHINGLLM_WORKSPACE}",
+                        headers=headers,
+                        timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        ws = data.get("workspace") if isinstance(data, dict) else data
+                        if isinstance(ws, list):
+                            ws = ws[0] if ws else {}
+                        for doc in (ws or {}).get("documents", []):
+                            if doc.get("docpath"):
+                                embedded.add(doc["docpath"])
+        except Exception as e:
+            print(f"[grimoire-sync] embedded check: {e}")
         changed = []
         for name in files:
             path = os.path.join(GRIMOIRE_DIR, name)
             with open(path, "rb") as f:
                 digest = hashlib.sha256(f.read()).hexdigest()
-            if state.get(name, {}).get("hash") != digest:
+            loc = state.get(name, {}).get("location")
+            if (state.get(name, {}).get("hash") != digest
+                    or (embedded and loc not in embedded)):
                 changed.append((name, path, digest))
         if not changed:
             os.makedirs(BASE_DIR, exist_ok=True)
