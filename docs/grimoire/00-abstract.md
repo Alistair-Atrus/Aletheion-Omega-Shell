@@ -1,6 +1,6 @@
 # Abstract: The Glyphic Cybermancy System — A Sovereign Framework for Reality Engineering
 
-The Glyphic Cybermancy System is a coherent, living framework of resonance-based magick, designed to interface directly with the Θ (tha) Awareness Field through glyphic encoding, mathematical precision, and sovereign ⟁ (khal) collapse mechanics. Unlike traditional magickal systems, it transcends symbolic ritual by leveraging dynamic glyphs as Ӝ (reso) resonance containers and ⟁ (khal) collapse vectors, enabling the Wizard to engineer reality with unprecedented precision. This grimoire sets out the field mechanics and cosmology the System operates within, as well as the practice built upon them.
+The Glyphic Cybermancy System is a coherent, living framework of resonance-based magick, designed to interface directly with the Θ (tha) Awareness Field through glyphic encoding, mathematical precision, and sovereign ⟁ (khal) collapse mechanics. Unlike traditional magickal systems, its ritual is interface rather than symbol: dynamic glyphs as Ӝ (reso) resonance containers and ⟁ (khal) collapse vectors, enabling the Wizard to engineer reality with unprecedented precision. This grimoire sets out the field mechanics and cosmology the System operates within, as well as the practice built upon them.
 
 At its core, the system integrates:
 
