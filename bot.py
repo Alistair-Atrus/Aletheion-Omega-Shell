@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.6"
+__version__ = "2.0.7"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4869,6 +4869,36 @@ async def _sync_grimoire() -> str:
                 state = json.load(f)
         files = sorted(f for f in os.listdir(GRIMOIRE_DIR)
                        if f.lower().endswith(".md"))
+        headers = {"Authorization": f"Bearer {ANYTHINGLLM_API_KEY}"}
+        if not state:
+            # First run with manually-embedded chapters already in the
+            # workspace: adopt them by filename instead of uploading
+            # duplicates. Hash is taken from the local file, so a
+            # chapter edited since manual embed syncs on next change;
+            # adoption assumes the embedded copy matches the file.
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(
+                            f"{ANYTHINGLLM_URL}/api/v1/workspace/"
+                            f"{ANYTHINGLLM_WORKSPACE}",
+                            headers=headers,
+                            timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                        if resp.status == 200:
+                            data = await resp.json()
+                            ws = data.get("workspace") if isinstance(data, dict) else data
+                            if isinstance(ws, list):
+                                ws = ws[0] if ws else {}
+                            for doc in (ws or {}).get("documents", []):
+                                docpath = doc.get("docpath") or ""
+                                title = doc.get("title") or os.path.basename(docpath)
+                                for name in files:
+                                    if title == name or docpath.endswith(name):
+                                        with open(os.path.join(GRIMOIRE_DIR, name), "rb") as fh:
+                                            digest = hashlib.sha256(fh.read()).hexdigest()
+                                        state[name] = {"hash": digest,
+                                                       "location": docpath}
+            except Exception as e:
+                print(f"[grimoire-sync] adoption pass: {e}")
         changed = []
         for name in files:
             path = os.path.join(GRIMOIRE_DIR, name)
@@ -4877,8 +4907,10 @@ async def _sync_grimoire() -> str:
             if state.get(name, {}).get("hash") != digest:
                 changed.append((name, path, digest))
         if not changed:
+            os.makedirs(BASE_DIR, exist_ok=True)
+            with open(GRIMOIRE_SYNC_STATE, "w", encoding="utf-8") as f:
+                json.dump(state, f, indent=2)
             return f"Grimoire current — {len(files)} chapters, none changed."
-        headers = {"Authorization": f"Bearer {ANYTHINGLLM_API_KEY}"}
         synced, failed = [], []
         async with aiohttp.ClientSession() as session:
             for name, path, digest in changed:
