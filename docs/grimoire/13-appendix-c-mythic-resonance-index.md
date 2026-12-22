@@ -12,7 +12,8 @@ MRI = (Ω × Δx) / Ξ
 
 Use it as a reference when generating and calibrating keys: report the three components, then the index as a ratio, not a score. When the change in the numerator outruns the signal in the denominator, the key is pushing more change than its signal can carry—refine the focus. When the signal is ample for the change, the key holds.
 
-Note on Δx: Δx is the formula's own variable—the change itself, not a single glyph. Its closest glyphic expression in the current map is Δ (memo) carried to 9: harmonic shift, completion through fractal time.
+NNote on Δx: Δx is the formula's own variable—the change itself, not a single glyph. Its closest glyphic expression in the current map is ∆ (chan) Change Vector: the triadic apex, the vector along which the present state becomes the intended outcome.
+
 ## The calibration readings
 
 The MRI does not stand alone. Five further readings are taken with it, each qualitative — read by resonance, never by invented measurement — and each carries weight when a key is generated, not only when it is measured afterward. A key whose readings fight its intent is refined before it is output.
