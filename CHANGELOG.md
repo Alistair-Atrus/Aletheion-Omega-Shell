@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.16] — Bare-triple echo consume (2026-12-22)
+
+- Fix for the four regressions the updated suite flagged in 2.0.15: with no appended meaning, the model's trailing phonetic echo doubled (`Θ tha (observer of collapse)` → `` `11` `Θ` `tha` tha (...) ``). Bare-triple echo pass drops the phonetic echo and keeps the model's meaning. Suite back to 194/194 under the new meaning-slot rule.
+
 ## [2.0.15] — Meaning slot belongs to the reading (2026-12-22)
 
 - Formatter no longer forces the first clause of a glyph's definition into the parenthetical. Whatever meaning the shell writes comes through untouched — any clause, the face the reading is using; no meaning written, none added. Number/glyph/phonetic correction unchanged. (Diagnosis: multi-definition glyphs always rendered clause one — Θ never (field consciousness), ≡ never (alignment).)
