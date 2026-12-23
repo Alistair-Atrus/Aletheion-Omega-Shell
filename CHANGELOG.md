@@ -10,6 +10,15 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.20] — Audit holds closed (2026-12-23)
+
+- Queue: one AI generation at a time, one image at a time — simultaneous queries queue behind the heartbeat instead of contending for the card.
+- Races: threads.json and history writes are atomic (temp file + replace); protocol read-modify-write locked.
+- Relays removed: NQSN/NIST/DRAND fetch direct or fail honestly; no public relay feeds the shared tier.
+- Logs rotate daily into dated generations, kept 180 days; generated artifacts older than 180 days prune at startup (lore/history never pruned).
+- Artifact filenames at microsecond granularity.
+- Collaborative channels remain parked by ruling.
+
 ## [2.0.19] — Blind repo audit batch (2026-12-23)
 
 Findings from a cold Gemini audit of the repo, verified and fixed in four clusters. Suite 194/194.
