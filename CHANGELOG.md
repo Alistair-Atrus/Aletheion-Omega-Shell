@@ -10,6 +10,19 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.19] — Blind repo audit batch (2026-12-23)
+
+Findings from a cold Gemini audit of the repo, verified and fixed in four clusters. Suite 194/194.
+
+- Security: `?lore_add` name allowlisted (path traversal into another user's lore folder closed, resolved-path check added); bot-wide allowed_mentions blocks @everyone/role pings echoed through replies (wake-up role ping still explicit).
+- Thread mode: PDF blocks now ride every thread turn (were dropped after turn 1); thread count/refresh commit only on success (a failed turn no longer skips SESSION/LORE or eats a pending refresh); 404 recovery keeps sealed directive/silence and rebuilds turn 1 with SESSION/LORE.
+- Formatter: prose `+`/`–` and `Step 1 (pre-check)` no longer rewrite as glyphs; ⚠️ error strings pass through `?gk` rebuild untouched.
+- `send_chunks` reserves Part-label bytes (no silent truncation); code-block split infinite loop fixed.
+- `?dream`/`?sigil`: key drawn but image failed now says so.
+- Attachments capped at 10 MB with a 30s timeout; PDF parsing off the event loop.
+- Housekeeping: startup fatal exits nonzero (bat no longer hides it); glyph counts 134 everywhere; `?gk` repetition aligned to at-most-twice in docs and fallback rebuild; UTF-8 history I/O; `?clear` plain-username normalization; `?lore` list chunked; empty-map `?qscry` guarded; ritual log username; dead code removed.
+- Collaborative channels left as-is by ruling (unused; may revisit).
+
 ## [2.0.18] — Pair retry, lore archive, decode all forms (2026-12-23)
 
 - Baseline pair (Outshift/QCi) retries once on timeout; HTTP errors/invalid payloads are answers, not retried. Pair quota now parsed and shown — the quota line no longer reads "not counted yet" on success.
