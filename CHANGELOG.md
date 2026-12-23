@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.17] — Label word is the meaning (2026-12-22)
+
+- Last first-clause survivor closed: label-(phonetic) shape (`alignment (iden)`) no longer eats the label and forces clause one (identity). The label word is preserved as the meaning slot — the face the reading chose. A garbled label (`Deserialize (reso)`) now shows as written, visible as data. Suite 194/194.
+
 ## [2.0.16] — Bare-triple echo consume (2026-12-22)
 
 - Fix for the four regressions the updated suite flagged in 2.0.15: with no appended meaning, the model's trailing phonetic echo doubled (`Θ tha (observer of collapse)` → `` `11` `Θ` `tha` tha (...) ``). Bare-triple echo pass drops the phonetic echo and keeps the model's meaning. Suite back to 194/194 under the new meaning-slot rule.
