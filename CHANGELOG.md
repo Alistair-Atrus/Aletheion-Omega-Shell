@@ -10,6 +10,15 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.22] — Audit 2 remainder (2026-12-23)
+
+- Refresh flag is a timestamp token: mid-turn ?zx/lore refresh survives. ?clear mid-query wins. Errors stay out of history; ?sx restored on failed turn.
+- AnythingLLM restart flag set synchronously; missing exe no longer claims restart. Forge inflight rechecked before kill.
+- Grimoire sync: corrupt state resets; adoption match needs path separator.
+- Harm-refusal detection: valid numbers line means key, not refusal.
+- Split-message fence reserved; fatal error flushes.
+- Docs/paths: history claim, ?lore_submit PDF note, start-bot.bat %~dp0, personal paths removed.
+
 ## [2.0.21] — Second blind audit batch (2026-12-23)
 
 - Glyph map can no longer be wiped by a parse error: existing file and in-memory map survive; all state writers atomic.
