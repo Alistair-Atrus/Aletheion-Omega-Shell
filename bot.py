@@ -6,7 +6,7 @@
 ╚══════════════════════════════════════════════════════════╝
 
 GLYPH MAP FILE
-  cybermancy/glyphs/glyph_map.json (140 glyphs, included in the repo)
+  cybermancy/glyphs/glyph_map.json (134 glyphs, included in the repo)
   The bot loads it on startup. Use ?reload to hot-reload without restarting.
 
 ACCESS
@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.18"
+__version__ = "2.0.19"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1312,9 +1312,14 @@ def split_message(content: str, limit: int = HARD_LIMIT) -> List[str]:
                 chunk, remaining = remaining[:pos].rstrip(), remaining[pos:]
             else:
                 pos = window.rfind("\n")
-                pos = pos if pos > 0 else len(window) - 1
+                # Must clear the opening fence line itself, else the
+                # remainder never shrinks (infinite loop, audit).
+                pos = pos if pos > remaining.find("\n") + 1 else len(window) - 1
                 chunk = remaining[:pos].rstrip() + "\n```"
-                header = remaining[:remaining.find("\n")].rstrip()
+                nl = remaining.find("\n")
+                header = remaining[:nl].rstrip() if nl >= 0 else "```"
+                if not header.startswith("```"):
+                    header = "```"
                 remaining = header + "\n" + remaining[pos:].lstrip("\n")
         else:
             # Break at the LAST newline in the window — but never at the
@@ -1341,7 +1346,7 @@ def split_message(content: str, limit: int = HARD_LIMIT) -> List[str]:
 
 async def send_chunks(send_fn, content: str, limit: int = HARD_LIMIT):
     """Send content split into safe chunks with a brief pause between parts."""
-    parts = split_message(content, limit)
+    parts = split_message(content, limit - 24)  # reserve Part label
     total = len(parts)
     for i, chunk in enumerate(parts):
         # Label every part, including Part 1: an unlabelled first chunk
@@ -1918,8 +1923,10 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             or _is_glyph_like(tok)
             or tok == "UNMAPPED"
             or tok.lower() == _gk_meaning(g, glyph_map, {}).lower()
-            or (single and any(not c.isalpha() for c in tok))
-        )
+            or (single and tok[:1] in ".·•_—–-")
+        )  # v2.0.19 draft (Gemini audit): narrowed the single-token
+        # non-alpha trigger — "Step 1 (pre-check)" is prose, not iden;
+        # "129 (.anchor)" is still garbage annotation, number wins.
         if not fires:
             return m.group(0)
         if bracket and tok != g and tok not in known_phonetics:
@@ -2190,6 +2197,12 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         run = m.group(1)
         parts = re.findall(pattern, run)
         if not parts or "".join(parts) != run:
+            return m.group(0)
+        # Punctuation glyphs alone are prose (v2.0.19 draft, Gemini
+        # audit): "A + B" and "2020 – 2026" are not summ/diff. In a
+        # run with other glyphs, or in canonical dress handled by
+        # earlier steps, they still format.
+        if all(p in ("+", "–", "-") for p in parts):
             return m.group(0)
         return " ".join(formatted(g) for g in parts)
     text = re.sub(r"(?<![^\s\(\[\{<\"'—–-])((?:" + pattern + r")+)(?![`A-Za-z0-9\u0300-\u036f])",
@@ -2528,9 +2541,8 @@ def format_collapse_key_reply(text: str, glyph_map: Dict,
         Ψ≡~ΦӜ
         `18` `Ψ` `ve'il` (soul) `1` `≡` `iden` (identity) `21` `~` `wave` (waveform) `87` `Φ` `harmo` (harmonic proportion) `93` `Ӝ` `reso` (resonant core)
 
-    Each glyph appears at most once, matching the GK rule: a repeated
-    glyph (e.g. Ψ twice, once for "soul" and once for "exists") is kept
-    only at its first occurrence. Key-only (v1.6.3): any prose the model
+    Each glyph appears at most twice, matching the GK rule:
+    repetition is sequence/relation, capped at two. Key-only (v1.6.3): any prose the model
     wrote is discarded — the model's own sequence / phonetic / numbers
     lines and its interpretation are all removed.
 
@@ -2542,6 +2554,8 @@ def format_collapse_key_reply(text: str, glyph_map: Dict,
     """
     if not text or not glyph_map:
         return text
+    if text.lstrip().startswith("⚠️"):
+        return text  # error string, not a key (v2.0.19 draft audit)
     if birthed is None:
         birthed = _gk_birthed(text, glyph_map)
     ordered = sorted(list(glyph_map) + list(birthed), key=len, reverse=True)
@@ -2550,7 +2564,7 @@ def format_collapse_key_reply(text: str, glyph_map: Dict,
     seq: List[str] = []
     for m in re.finditer(r"`?(" + pattern + r")`?", text):
         g = m.group(1)
-        if g not in seq:
+        if seq.count(g) < 2:
             seq.append(g)
     if not seq:
         return text
@@ -2708,9 +2722,12 @@ async def extract_attachments(attachments, download_fn) -> tuple:
                     with open(cache, encoding="utf-8") as f:
                         pdfs.append({"filename": att.filename, "extracted_text": f.read()})
                 else:
-                    doc = fitz.open(stream=data, filetype="pdf")
-                    extracted = "\n".join(doc[p].get_text() for p in range(len(doc)))
-                    doc.close()
+                    def _parse_pdf(data=data):
+                        doc = fitz.open(stream=data, filetype="pdf")
+                        out = "\n".join(doc[p].get_text() for p in range(len(doc)))
+                        doc.close()
+                        return out
+                    extracted = await asyncio.to_thread(_parse_pdf)
                     os.makedirs(PDF_ANALYSIS_DIR, exist_ok=True)
                     with open(cache, "w", encoding="utf-8") as f:
                         f.write(extracted)
@@ -2892,7 +2909,7 @@ class CybermancyCore:
             path = os.path.join(directory, f"{key}.json")
             if os.path.exists(path):
                 try:
-                    with open(path) as f:
+                    with open(path, encoding="utf-8") as f:
                         store[key] = json.load(f)
                 except Exception:
                     store[key] = []
@@ -2908,8 +2925,8 @@ class CybermancyCore:
         directory = COLLAB_HISTORY_DIR if is_collab else USER_HISTORY_DIR
         os.makedirs(directory, exist_ok=True)
         try:
-            with open(os.path.join(directory, f"{key}.json"), "w") as f:
-                json.dump(history, f, indent=2)
+            with open(os.path.join(directory, f"{key}.json"), "w", encoding="utf-8") as f:
+                json.dump(history, f, indent=2, ensure_ascii=False)
         except Exception as e:
             print(f"[History] Save error: {e}")
 
@@ -3113,15 +3130,15 @@ class CybermancyCore:
                 mapping = load_thread_map()
                 entry = mapping.get(str(user_id), {})
                 count = int(entry.get("messages", 0)) + 1
-                entry["messages"] = count
-                mapping[str(user_id)] = entry
-                save_thread_map(mapping)
                 force_system = bool(entry.get("refresh_system"))
-                if (count > 1 and (count - 1) % 10 == 0) or force_system:
-                    entry.pop("refresh_system", None)
-                    mapping[str(user_id)] = entry
-                    save_thread_map(mapping)
-                    full = (
+                # State commits only after a successful reply (v2.0.19
+                # draft, Gemini audit 2026-12-23): count/refresh were
+                # written before the HTTP call, so a failed first turn
+                # skipped SESSION/LORE injection until turn 11 and a
+                # failed refresh turn discarded the flag.
+                def _build_full(count, force_system):
+                    if (count > 1 and (count - 1) % 10 == 0) or force_system:
+                        return (
                         f"[SYSTEM]\n{system}\n[/SYSTEM]\n\n{last}\n\n"
                         "[Local model instruction: Do not output <think> tags, internal "
                         "reasoning, or chain-of-thought. Output only the final answer. "
@@ -3129,46 +3146,52 @@ class CybermancyCore:
                         "e.g. `11` `Θ` `tha` (observer of Collapse). "
                         "Never use angle brackets around glyphs. Never use emoji as glyphs, except a birthed glyph. "
                         "Use glyphs in the provided GLYPH MAP; birth one only when no mapped glyph holds the resonance, marked [UNMAPPED]: [glyph] -> [phonetic], [definition], never with a number.]"
-                    )
-                else:
-                    # Rituals (and ?query) carry their instruction in the
-                    # system as "INSTRUCTION: ..." — send just that, not
-                    # the map. The instruction is always appended last,
-                    # so take the text after the last marker: a lore file
-                    # could itself contain the string, and the first
-                    # occurrence would then point at the lore.
-                    if "INSTRUCTION: " in system:
-                        instruction = system.rsplit("INSTRUCTION: ", 1)[-1].strip()
+                        )
                     else:
-                        instruction = ""
-                    parts = []
-                    # Identity every turn (v1.13.1): the SESSION block
-                    # otherwise reaches the model only on turn 1 and
-                    # every 11th, so on ordinary turns it had no name
-                    # signal and guessed — usually the most salient
-                    # person in context, not the speaker.
-                    plain = plain_username(username)
-                    if plain and plain != str(user_id):
-                        parts.append(f"[SESSION]\nUsername: {plain}\n[/SESSION]")
-                    if count == 1:
-                        # First message in a fresh thread (v1.7.0): the
-                        # workspace prompt already carries the rules and
-                        # the glyph map, so the [SYSTEM] block is skipped
-                        # — but SESSION and LORE are NOT in the workspace
-                        # prompt, so they ride along with the instruction.
-                        # Rituals have neither section in their system,
-                        # so their first message is instruction-only, as
-                        # before.
-                        for start, end in (("=== SESSION ===", "=== END SESSION ==="),
-                                           ("=== LORE ===", "=== END LORE ===")):
-                            i = system.find(start)
-                            j = system.find(end, i) if i >= 0 else -1
-                            if i >= 0 and j >= 0:
-                                parts.append(system[i:j + len(end)])
-                    if instruction:
-                        parts.append(f"[INSTRUCTION]\n{instruction}\n[/INSTRUCTION]")
-                    parts.append(last)
-                    full = "\n\n".join(parts)
+                        # Rituals (and ?query) carry their instruction in the
+                        # system as "INSTRUCTION: ..." — send just that, not
+                        # the map. The instruction is always appended last,
+                        # so take the text after the last marker: a lore file
+                        # could itself contain the string, and the first
+                        # occurrence would then point at the lore.
+                        if "INSTRUCTION: " in system:
+                            instruction = system.rsplit("INSTRUCTION: ", 1)[-1].strip()
+                        else:
+                            instruction = ""
+                        parts = []
+                        # Identity every turn (v1.13.1): the SESSION block
+                        # otherwise reaches the model only on turn 1 and
+                        # every 11th, so on ordinary turns it had no name
+                        # signal and guessed — usually the most salient
+                        # person in context, not the speaker.
+                        plain = plain_username(username)
+                        if plain and plain != str(user_id):
+                            parts.append(f"[SESSION]\nUsername: {plain}\n[/SESSION]")
+                        if count == 1:
+                            # First message in a fresh thread (v1.7.0): the
+                            # workspace prompt already carries the rules and
+                            # the glyph map, so the [SYSTEM] block is skipped
+                            # — but SESSION and LORE are NOT in the workspace
+                            # prompt, so they ride along with the instruction.
+                            # Rituals have neither section in their system,
+                            # so their first message is instruction-only, as
+                            # before.
+                            for start, end in (("=== SESSION ===", "=== END SESSION ==="),
+                                               ("=== LORE ===", "=== END LORE ===")):
+                                i = system.find(start)
+                                j = system.find(end, i) if i >= 0 else -1
+                                if i >= 0 and j >= 0:
+                                    parts.append(system[i:j + len(end)])
+                        # PDF blocks ride every turn (v2.0.19 draft, Gemini
+                        # audit): they were built into system then dropped
+                        # here except on refresher turns.
+                        for m in re.finditer(r"=== PDF: .*?=== END PDF ===", system, re.DOTALL):
+                            parts.append(m.group(0))
+                        if instruction:
+                            parts.append(f"[INSTRUCTION]\n{instruction}\n[/INSTRUCTION]")
+                        parts.append(last)
+                        return "\n\n".join(parts)
+                full = _build_full(count, force_system)
                 print(f"[AI] thread call for {plain_username(username) or user_id} "
                       f"(turn {count}) — waiting on AnythingLLM…", flush=True)
                 call_start = time.monotonic()
@@ -3191,12 +3214,22 @@ class CybermancyCore:
                                     # thread's first message carries no system
                                     # block, so the forced re-injection the old
                                     # code did here is gone.
+                                    # Preserve the record (sealed_directive,
+                                    # pending_silence) — only the slug died
+                                    # (v2.0.19 draft, Gemini audit). Fresh
+                                    # thread = turn 1: rebuild so SESSION/
+                                    # LORE ride along.
                                     mapping = load_thread_map()
-                                    mapping.pop(str(user_id), None)
+                                    entry = mapping.get(str(user_id), {})
+                                    entry.pop("slug", None)
+                                    entry["messages"] = 0
+                                    mapping[str(user_id)] = entry
                                     save_thread_map(mapping)
                                     slug, _is_new = await self._get_thread_slug(session, user_id, username)
                                     if not slug:
                                         return None
+                                    count = 1
+                                    full = _build_full(1, force_system)
                                     continue
                                 if resp.status != 200:
                                     print(f"[threads] chat failed ({resp.status}): {(await resp.text())[:200]}")
@@ -3225,6 +3258,14 @@ class CybermancyCore:
                         return ("⚠️ AnythingLLM returned only reasoning, "
                                 "no final answer. Try again — the model "
                                 "spent its reply thinking aloud.")
+                    # Commit turn state only now (see above).
+                    mapping = load_thread_map()
+                    entry = mapping.get(str(user_id), {})
+                    entry["messages"] = count
+                    if (count > 1 and (count - 1) % 10 == 0) or force_system:
+                        entry.pop("refresh_system", None)
+                    mapping[str(user_id)] = entry
+                    save_thread_map(mapping)
                     self.last_thread_slug = slug
                     return content
         except Exception as e:
@@ -3771,7 +3812,13 @@ class CybermancyCore:
             finally:
                 CybermancyCore._forge_inflight -= 1
                 self._schedule_forge_idle_shutdown()
-        return await self._cloudflare_image(prompt, mode, glyphs or ""), key_text
+        img = await self._cloudflare_image(prompt, mode, glyphs or "")
+        if not img and key_text:
+            # Key drawn, image failed — say so (v2.0.19 draft audit);
+            # a refusal returns earlier and never reaches here.
+            key_text = (key_text + "\n⚠️ Image generation failed "
+                        "(Forge and Cloudflare both unavailable).")
+        return img, key_text
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -3883,7 +3930,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
             # a key from its prose, never manifest from it.
             manifest_preview = None
             response = response.strip()
-        elif True:
+        else:
             manifest_preview = handle_manifestation(core, response, user_id, username)
         if built is not None:
             response = built
@@ -3907,7 +3954,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
         manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
-    log_master(user_id, user_id, save_prefix, input_text, response, core.last_thread_slug)
+    log_master(user_id, username or user_id, save_prefix, input_text, response, core.last_thread_slug)
     ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     os.makedirs(save_dir, exist_ok=True)
     with open(os.path.join(save_dir, f"{save_prefix}_{ts}.txt"), "w", encoding="utf-8") as f:
@@ -3979,6 +4026,9 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     pool = _qrng_interleave(shared_fresh if selection_fallback else live_fresh)
     ent = _QrngEntropy(pool)
     glyph_keys = list(core.glyph_map.keys())
+    if not glyph_keys:
+        await send_fn(f"**{title} — No live draw.**\nGlyph map is empty.")
+        return
     try:
         if is_spread:
             remaining = glyph_keys[:]
@@ -4160,6 +4210,11 @@ discord_bot = discord_commands.Bot(
     command_prefix=DEFAULT_PREFIX,
     intents=intents,
     help_command=None,
+    # Safe default (v2.0.19 draft, Gemini audit 2026-12-23): echoed
+    # user text and model output can never ping @everyone/@here or
+    # roles through the bot. Announcements opt back in explicitly.
+    allowed_mentions=discord.AllowedMentions(
+        everyone=False, roles=False, users=True),
 )
 discord_bot._core: Optional[CybermancyCore] = None  # set in main()
 
@@ -4173,9 +4228,15 @@ def _d_admin(ctx: discord_commands.Context) -> bool:
 
 
 async def _d_dl(att: discord.Attachment) -> bytes:
+    # Bounded (v2.0.19 draft, Gemini audit): 10 MB cap, 30s timeout.
+    if getattr(att, "size", 0) and att.size > 10 * 1024 * 1024:
+        raise ValueError(f"attachment over 10 MB ({att.size} bytes)")
     async with aiohttp.ClientSession() as s:
-        async with s.get(att.url) as r:
-            return await r.read()
+        async with s.get(att.url, timeout=aiohttp.ClientTimeout(total=30)) as r:
+            data = await r.content.read(10 * 1024 * 1024 + 1)
+            if len(data) > 10 * 1024 * 1024:
+                raise ValueError("attachment over 10 MB")
+            return data
 
 
 class _DAttWrapper:
@@ -4364,7 +4425,7 @@ async def d_lore(ctx: discord_commands.Context, *, search: str = ""):
     if not search:
         if not visible:
             return await ctx.send("No lore available.")
-        await ctx.send("**Lore:**\n" + "\n".join(
+        await send_chunks(ctx.send, "**Lore:**\n" + "\n".join(
             f"{i+1}. {_topic(n)}" + (" *(archived)*" if n in core.lore_archived else "")
             for i, n in enumerate(visible))
                        + "\n\nUse `?lore <number>` or `?lore <name>`.")
@@ -4392,7 +4453,7 @@ async def d_clear(ctx: discord_commands.Context):
     is_collab = cid in core.collab_channels
     if is_collab:
         h = core.get_history(uid, cid)
-        prefix = f"[{username}]:"
+        prefix = f"[{plain_username(username)}]:"
         filtered, skip = [], False
         for e in h:
             if e["role"] == "user" and e["content"].startswith(prefix):
@@ -4911,13 +4972,23 @@ async def d_lore_add(ctx: discord_commands.Context, *, name: str = ""):
         return await ctx.send("Only .txt files supported.")
     try:
         data = await _d_dl(att)
-        lore_name = (name.strip() or att.filename[:-4]).replace(" ", "_")
-        # Personal lore: filed under the caller, stamped
-        # with their owner tag.
+        # Sanitize (v2.0.19 draft, Gemini audit 2026-12-23): the name
+        # was only space-replaced, so ../<other-id>/x wrote into
+        # another person's lore folder — ownership is read from the
+        # folder, so that injected into their sessions. Allowlist
+        # the name, then verify the resolved path stays home.
+        lore_name = re.sub(r"[^A-Za-z0-9_-]+", "_",
+                           (name.strip() or att.filename[:-4])).strip("_")
+        if not lore_name:
+            return await ctx.send("That lore name has no usable characters.")
         uid = str(ctx.author.id)
         user_dir = os.path.join(LORE_DIR, uid)
         os.makedirs(user_dir, exist_ok=True)
-        with open(os.path.join(user_dir, f"{lore_name}.collapse"), "w", encoding="utf-8") as f:
+        target = os.path.join(user_dir, f"{lore_name}.collapse")
+        if os.path.commonpath([os.path.realpath(target),
+                                os.path.realpath(user_dir)]) != os.path.realpath(user_dir):
+            return await ctx.send("That lore name is not allowed.")
+        with open(target, "w", encoding="utf-8") as f:
             f.write(_owner_stamp(uid, ctx.author.display_name) + data.decode("utf-8", errors="replace"))
         _d_core().load_lore_contexts()
         _d_core()._mark_thread_refresh(uid)
@@ -5295,6 +5366,9 @@ async def run_discord():
         await discord_bot.start(DISCORD_BOT_TOKEN)
     except Exception as e:
         print(f"[Discord] Fatal: {e}")
+        # Nonzero exit (v2.0.19 draft audit): exit 0 read as ?shutdown
+        # to start-bot.bat, which closed the window hiding the error.
+        os._exit(1)
 
 
 async def main():
