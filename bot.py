@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.20"
+__version__ = "2.0.21"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -378,8 +378,9 @@ def plain_username(username: str) -> str:
     name. NFKC folds them to plain letters ("𝔈𝔯𝔬𝔫𝔦𝔫" -> "Eronin") and
     leaves ordinary names untouched. Discord-facing text keeps the styled
     name; only what the model sees is normalized."""
-    plain = unicodedata.normalize("NFKC", username or "").strip()
-    return plain or (username or "").strip()
+    plain = unicodedata.normalize("NFKC", username or "")
+    plain = re.sub(r"[\r\n\[\]]+", " ", plain).strip()
+    return plain or "user"
 
 
 def fix_name_placeholder(text: str, username: str) -> str:
@@ -683,7 +684,7 @@ async def _qrng_fetch_source(session, source_id: str):
         try:
             sample_time = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
         except (ValueError, TypeError):
-            sample_time = now
+            raise RuntimeError('pulse timestamp unparseable — excluded, no draw')
         if (now - sample_time).total_seconds() > 120:
             raise RuntimeError(f"NQSN pulse is stale ({int((now - sample_time).total_seconds())}s old) — excluded, no draw")
         return {"id": "nqsn", "bytes": bytes.fromhex(val.strip()), "sample_time": sample_time,
@@ -717,7 +718,7 @@ async def _qrng_fetch_source(session, source_id: str):
         try:
             sample_time = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
         except (ValueError, TypeError):
-            sample_time = now
+            raise RuntimeError('pulse timestamp unparseable — excluded, no draw')
         if (now - sample_time).total_seconds() > 120:
             raise RuntimeError(f"NIST pulse is stale ({int((now - sample_time).total_seconds())}s old) — excluded, no draw")
         return {"id": "nist", "bytes": bytes.fromhex(val.strip()), "sample_time": sample_time,
@@ -870,9 +871,8 @@ def _hotbits_bucket_available(now_ts: float) -> float:
 
 def _hotbits_bucket_save(available: float, now_ts: float):
     try:
-        os.makedirs(BASE_DIR, exist_ok=True)
-        with open(HOTBITS_BUCKET_PATH, "w", encoding="utf-8") as f:
-            json.dump({"bytes": available, "updated_ts": now_ts}, f)
+        _atomic_write_json(HOTBITS_BUCKET_PATH,
+                           {"bytes": available, "updated_ts": now_ts})
     except Exception:  # noqa: BLE001 — model persistence must never break a reading
         pass
 
@@ -940,7 +940,20 @@ def _hotbits_retry_after_s(headers: dict):
         return None
 
 
+_hotbits_lock = None
+
+
 async def _hotbits_draw(now_ts: float = None):
+    """Serialized (audit 2): bucket check + request + debit atomic
+    against concurrent ?sscry."""
+    global _hotbits_lock
+    if _hotbits_lock is None:
+        _hotbits_lock = asyncio.Lock()
+    async with _hotbits_lock:
+        return await _hotbits_draw_inner(now_ts)
+
+
+async def _hotbits_draw_inner(now_ts: float = None):
     """?sscry-only bucket-guarded HotBits draw. Returns
     (source_dict_or_None, draw_block_line, ai_fact). Never raises:
     every failure proceeds on the usual live three, labelled."""
@@ -1435,16 +1448,21 @@ def decode_glyphs(text: str, glyph_map: Dict) -> str:
     numbers only as standalone tokens, numbers only in map range,
     so ordinary prose numbers/words inside other words pass through."""
     by_phon, by_num = _glyph_lookup(glyph_map)
+    stash = []
+    def _keep(defn):
+        stash.append(f"[{defn}]")
+        return f"\x00DEC{len(stash) - 1}\x00"
     for g in sorted(glyph_map, key=len, reverse=True):
         if g in text:
-            text = text.replace(g, f"[{glyph_map[g].get('definition','?')}]")
+            text = text.replace(g, _keep(glyph_map[g].get('definition', '?')))
     def _sub(m):
         tok = m.group(0)
         g = by_phon.get(tok.lower())
         if g is None and tok.isdigit():
             g = by_num.get(int(tok))
-        return f"[{glyph_map[g].get('definition','?')}]" if g else tok
-    return re.sub(r"[A-Za-zÀ-ÿ']+|\d+", _sub, text)
+        return _keep(glyph_map[g].get('definition', '?')) if g else tok
+    text = re.sub(r"[A-Za-zÀ-ÿ']+|\d+", _sub, text)
+    return re.sub(r"\x00DEC(\d+)\x00", lambda m: stash[int(m.group(1))], text)
 
 
 def get_phonetic(text: str, glyph_map: Dict) -> str:
@@ -1899,6 +1917,10 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         if g not in glyph_map:
             return m.group(0)
         ph = m.group(3)
+        # Arithmetic prose (audit 2): number + punctuation glyph with
+        # no phonetic/meaning is math, not a reference ("2 + 2").
+        if g in ("+", "–", "-", "~", "×") and not ph and not (m.group(4) or m.group(5)):
+            return m.group(0)
         meaning = m.group(4) if m.group(4) is not None else m.group(5)
         # v1.15.2: the model sometimes doubles the definition —
         # `17 Ξ myth (mythic Signal) [mythic signal]` (observed
@@ -2265,6 +2287,13 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         # earlier steps, they still format.
         if all(p in ("+", "–", "-") for p in parts):
             return m.group(0)
+        # Arithmetic (audit 2): punctuation glyph between digits is
+        # math ("3 × 4", "10 ~ 20"), not enta/wave.
+        if all(p in ("+", "–", "-", "~", "×") for p in parts):
+            before = m.string[:m.start()].rstrip()
+            after = m.string[m.end():].lstrip()
+            if (before and before[-1].isdigit()) or (after and after[0].isdigit()):
+                return m.group(0)
         return " ".join(formatted(g) for g in parts)
     text = re.sub(r"(?<![^\s\(\[\{<\"'—–-])((?:" + pattern + r")+)(?![`A-Za-z0-9\u0300-\u036f])",
                   _bare_run, text)
@@ -2773,8 +2802,9 @@ async def extract_attachments(attachments, download_fn) -> tuple:
             continue
 
         if fname.endswith((".txt", ".md", ".py", ".json", ".log", ".yaml", ".yml")):
+            body = data.decode('utf-8', errors='replace')[:50000]
             text_out += (f"\n\n--- FILE: {att.filename} ---\n"
-                         f"{data.decode('utf-8', errors='replace')}\n--- END FILE ---\n")
+                         f"{body}\n--- END FILE ---\n")
         elif fname.endswith(".pdf") and fitz:
             try:
                 h = hashlib.sha256(data).hexdigest()
@@ -2891,7 +2921,10 @@ class CybermancyCore:
                     print(f"[Glyphs] Loaded {len(self.glyph_map)} from {GLYPH_MAP_PATH}")
                     return
             except Exception as e:
-                print(f"[Glyphs] Load error: {e}")
+                print(f"[Glyphs] Load error: {e} — keeping existing map/file")
+                return
+            print("[Glyphs] glyph_map.json empty — keeping existing map/file")
+            return
         self.glyph_map = {}
         self.save_glyph_map()
         print(f"[Glyphs] No glyph_map.json found — starting with an empty map")
@@ -2905,9 +2938,7 @@ class CybermancyCore:
         for i, v in enumerate(self.glyph_map.values(), start=1):
             if isinstance(v, dict):
                 v["number"] = i
-        os.makedirs(os.path.dirname(GLYPH_MAP_PATH), exist_ok=True)
-        with open(GLYPH_MAP_PATH, "w", encoding="utf-8") as f:
-            json.dump(self.glyph_map, f, indent=2, ensure_ascii=False)
+        _atomic_write_json(GLYPH_MAP_PATH, self.glyph_map)
 
     # ── Lore ───────────────────────────────────────────────────────────────────
 
@@ -3007,9 +3038,7 @@ class CybermancyCore:
             self.collab_channels = set()
 
     def save_collab_channels(self):
-        os.makedirs(os.path.dirname(COLLAB_CHANNELS_FILE), exist_ok=True)
-        with open(COLLAB_CHANNELS_FILE, "w") as f:
-            json.dump(list(self.collab_channels), f, indent=2)
+        _atomic_write_json(COLLAB_CHANNELS_FILE, list(self.collab_channels))
 
     # ── AI ─────────────────────────────────────────────────────────────────────
 
@@ -3040,6 +3069,7 @@ class CybermancyCore:
             return None, False
         if not slug:
             return None, False
+        mapping = load_thread_map()  # fresh snapshot post-await (audit 2)
         prior = mapping.get(str(user_id))
         entry = dict(prior) if isinstance(prior, dict) else {}
         entry.update({
@@ -3380,7 +3410,10 @@ class CybermancyCore:
                                                 timeout=aiohttp.ClientTimeout(total=AI_TIMEOUT_S)) as resp:
                             if resp.status == 200:
                                 data = await resp.json()
-                                content = data["choices"][0]["message"]["content"] or ""
+                                try:
+                                    content = data["choices"][0]["message"]["content"] or ""
+                                except (KeyError, IndexError, TypeError):
+                                    return "⚠️ AnythingLLM returned an unexpected response shape."
                                 # Strip Qwen3 <think>...</think>, including an
                                 # unclosed block (model cut off mid-thought).
                                 content = re.sub(r"<think>.*?</think>", "", content,
@@ -3423,28 +3456,34 @@ class CybermancyCore:
                 "role": "model" if m["role"] == "assistant" else "user",
                 "parts": [{"text": m["content"]}],
             })
-        url = f"{GEMINI_API_URL}?key={GEMINI_API_KEY}"
+        url = GEMINI_API_URL
         payload = {"contents": contents, "generationConfig": {"maxOutputTokens": max_tokens}}
         async with aiohttp.ClientSession() as session:
             for attempt in range(3):
                 try:
                     async with session.post(url, json=payload,
+                                            headers={"x-goog-api-key": GEMINI_API_KEY},
                                             timeout=aiohttp.ClientTimeout(total=120)) as resp:
                         if resp.status == 200:
                             data = await resp.json()
                             print("[AI] Gemini responded.")
-                            return data["candidates"][0]["content"]["parts"][0]["text"]
+                            try:
+                                return data["candidates"][0]["content"]["parts"][0]["text"]
+                            except (KeyError, IndexError, TypeError):
+                                return "⚠️ Gemini returned no usable answer (safety block or empty candidates)."
                         if resp.status == 429:
                             await asyncio.sleep(20 * (attempt + 1))
                         else:
-                            return f"⚠️ Gemini error ({resp.status}): {await resp.text()}"
+                            print(f"[AI] Gemini error {resp.status}: {(await resp.text())[:300]}")
+                            return f"⚠️ Gemini error ({resp.status})."
                 except asyncio.TimeoutError:
                     if attempt == 2:
                         return "⚠️ Gemini timed out."
                     await asyncio.sleep(5)
                 except Exception as e:
                     if attempt == 2:
-                        return f"⚠️ Gemini connection error: {e}"
+                        print(f"[AI] Gemini connection error: {e}")
+                        return "⚠️ Gemini connection error."
                     await asyncio.sleep(5)
         return "⚠️ Gemini exhausted retries."
 
@@ -3495,6 +3534,8 @@ class CybermancyCore:
                     if maybe_restart_anythingllm("thread generation timed out"):
                         return AI_TIMEOUT_RESTART_REPLY
                     return AI_TIMEOUT_REPLY
+                if threaded is not None and "returned only reasoning" in threaded:
+                    return threaded  # model answered; no fallback re-run
                 if threaded is not None and not threaded.startswith("⚠️ AnythingLLM"):
                     return threaded
                 if threaded is not None:
@@ -3503,6 +3544,8 @@ class CybermancyCore:
             if local == AI_TIMEOUT_REPLY:
                 if maybe_restart_anythingllm("generation timed out"):
                     return AI_TIMEOUT_RESTART_REPLY
+                return local
+            if local is not None and "returned only reasoning" in local:
                 return local
             if local is not None and not local.startswith("⚠️ AnythingLLM"):
                 return local
@@ -3631,6 +3674,8 @@ class CybermancyCore:
         # lookalike declaration into a canonical triple, and the
         # intent to include that glyph in the key must survive it
         # (v1.11.3).
+        if response.lstrip().startswith("⚠️"):
+            return response.strip(), None  # error, not a key (audit 2)
         birthed = _gk_birthed(response, self.glyph_map)
         response = format_glyph_reply(response, self.glyph_map)
         if _is_harm_refusal(response):
@@ -3743,7 +3788,7 @@ class CybermancyCore:
             out = await asyncio.to_thread(
                 subprocess.run,
                 ["powershell", "-NoProfile", "-Command",
-                 "(Get-NetTCPConnection -LocalPort 7860 -State Listen "
+                 f"(Get-NetTCPConnection -LocalPort {urllib.parse.urlparse(LOCAL_SD_URL).port or 7860} -State Listen "
                  "-ErrorAction SilentlyContinue).OwningProcess"],
                 capture_output=True, text=True, timeout=30)
             for pid in (out.stdout or "").split():
@@ -4266,11 +4311,13 @@ async def handle_qrng_quota(core: CybermancyCore, send_fn):
             _qrng_fetch_quota(session, QRNG_WORKERS["anu"]),
             _qrng_fetch_quota(session, QRNG_WORKERS["qbitseed"]),
             _qrng_fetch_quota(session, QRNG_WORKERS["qrypt"]),
+            _qrng_fetch_quota(session, QRNG_WORKERS["outshift"]),
+            _qrng_fetch_quota(session, QRNG_WORKERS["qci"]),
             return_exceptions=True,
         )
     quota_by_id = {}
     missing = []
-    for sid, label, res in (("anu", "ANU", results[0]), ("qbitseed", "QbitSeed", results[1]), ("qrypt", "Qrypt", results[2])):
+    for sid, label, res in (("anu", "ANU", results[0]), ("qbitseed", "QbitSeed", results[1]), ("qrypt", "Qrypt", results[2]), ("outshift", "Outshift", results[3]), ("qci", "QCi", results[4])):
         if isinstance(res, Exception):
             missing.append(f"{label} ({res})")
         else:
@@ -4403,11 +4450,13 @@ async def on_ready():
 async def on_command_error(ctx: discord_commands.Context, error):
     if isinstance(error, discord_commands.CommandNotFound):
         return
-    if isinstance(error, discord_commands.MissingRequiredArgument):
+    if isinstance(error, discord_commands.CommandOnCooldown):
+        await ctx.send(f"⏳ Cooldown — try again in {error.retry_after:.0f}s.")
+    elif isinstance(error, discord_commands.MissingRequiredArgument):
         await ctx.send("Missing argument — use `?help`.")
     else:
         print(f"[Discord ERR] {ctx.command}: {error}")
-        await ctx.send(f"⚠️ Error: {str(error)[:200]}")
+        await ctx.send("⚠️ Something failed on that command — the error is in the bot log.")
 
 
 # ── Discord: free commands ─────────────────────────────────────────────────────
@@ -4565,6 +4614,7 @@ async def d_clear(ctx: discord_commands.Context):
 
 
 @discord_bot.command("query", aliases=["tx"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_query(ctx: discord_commands.Context, *, text: str = ""):
     uid, cid = str(ctx.author.id), str(ctx.channel.id)
     att_text, pdfs = "", []
@@ -4579,6 +4629,7 @@ async def d_query(ctx: discord_commands.Context, *, text: str = ""):
 
 
 @discord_bot.command("generate_key", aliases=["gk"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_gk(ctx: discord_commands.Context, *, phrase: str = ""):
     if not phrase and ctx.message.attachments:
         wrapped = [_DAttWrapper(a) for a in ctx.message.attachments]
@@ -4594,6 +4645,7 @@ async def d_gk(ctx: discord_commands.Context, *, phrase: str = ""):
 
 
 @discord_bot.command("waveform", aliases=["wf"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_wf(ctx: discord_commands.Context, *, incantation: str = ""):
     if not incantation:
         return await ctx.send("Provide an incantation.")
@@ -4607,6 +4659,7 @@ async def d_wf(ctx: discord_commands.Context, *, incantation: str = ""):
 # ── Discord: Ritual commands ───────────────────────────────────────────────────
 
 @discord_bot.command("collapse_key", aliases=["ck"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_ck(ctx: discord_commands.Context, *, intent: str = ""):
     if not intent:
         return await ctx.send("Provide a sovereign intent.")
@@ -4618,6 +4671,7 @@ async def d_ck(ctx: discord_commands.Context, *, intent: str = ""):
 
 
 @discord_bot.command("interpret", aliases=["ik"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_ik(ctx: discord_commands.Context, *, key: str = ""):
     if not key:
         return await ctx.send("Provide a key.")
@@ -4628,6 +4682,7 @@ async def d_ik(ctx: discord_commands.Context, *, key: str = ""):
 
 
 @discord_bot.command("resonance", aliases=["mr"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_mr(ctx: discord_commands.Context, *, key: str = ""):
     if not key:
         return await ctx.send("Provide a key.")
@@ -4639,6 +4694,7 @@ async def d_mr(ctx: discord_commands.Context, *, key: str = ""):
 
 
 @discord_bot.command("field_chisel", aliases=["fc"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_fc(ctx: discord_commands.Context, *, key: str = ""):
     if not key:
         return await ctx.send("Provide a key.")
@@ -4650,6 +4706,7 @@ async def d_fc(ctx: discord_commands.Context, *, key: str = ""):
 
 
 @discord_bot.command("unfold", aliases=["ul"])
+@discord_commands.cooldown(1, 3, discord_commands.BucketType.user)
 async def d_ul(ctx: discord_commands.Context, *, key: str = ""):
     if not key:
         return await ctx.send("Provide a key.")
@@ -4660,6 +4717,7 @@ async def d_ul(ctx: discord_commands.Context, *, key: str = ""):
 
 
 @discord_bot.command("scry")
+@discord_commands.cooldown(1, 5, discord_commands.BucketType.user)
 async def d_scry(ctx: discord_commands.Context, *, prompt: str = ""):
     if not prompt:
         return await ctx.send("Provide a scrying focus.")
@@ -4671,6 +4729,7 @@ async def d_scry(ctx: discord_commands.Context, *, prompt: str = ""):
 
 
 @discord_bot.command("qscry", aliases=["qrng"])
+@discord_commands.cooldown(1, 20, discord_commands.BucketType.user)
 async def d_qscry(ctx: discord_commands.Context, *, prompt: str = ""):
     async with ctx.typing():
         await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
@@ -4678,6 +4737,7 @@ async def d_qscry(ctx: discord_commands.Context, *, prompt: str = ""):
 
 
 @discord_bot.command("qspread", aliases=["qrngspread"])
+@discord_commands.cooldown(1, 20, discord_commands.BucketType.user)
 async def d_qspread(ctx: discord_commands.Context, *, prompt: str = ""):
     async with ctx.typing():
         await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
@@ -4685,6 +4745,7 @@ async def d_qspread(ctx: discord_commands.Context, *, prompt: str = ""):
 
 
 @discord_bot.command("sscry")
+@discord_commands.cooldown(1, 20, discord_commands.BucketType.user)
 async def d_sscry(ctx: discord_commands.Context, *, prompt: str = ""):
     async with ctx.typing():
         await handle_qrng_reading(_d_core(), ctx.send, str(ctx.author.id), ctx.author.display_name,
@@ -4698,6 +4759,7 @@ async def d_quota(ctx: discord_commands.Context):
 
 
 @discord_bot.command("dream")
+@discord_commands.cooldown(1, 45, discord_commands.BucketType.user)
 async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
     # Images are local SD Forge first (needs Forge running with --api),
     # Cloudflare Workers AI as fallback — needs CLOUDFLARE_ACCOUNT_ID +
@@ -4736,6 +4798,7 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
 
 
 @discord_bot.command("sigil")
+@discord_commands.cooldown(1, 45, discord_commands.BucketType.user)
 async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
     # Same image routing as ?dream: local SD Forge first, Cloudflare fallback.
     if not LOCAL_SD_ENABLED and not (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN):
@@ -5090,7 +5153,7 @@ async def d_lore_remove(ctx: discord_commands.Context, *, lore_name: str):
         return await ctx.send("Admin only.")
     # Usage: ?lore_remove <name> [owner_id] — the owner is needed when more
     # than one person holds lore of the same name.
-    parts = lore_name.replace(" ", "_").split()
+    parts = lore_name.split()
     lore_name = parts[0]
     owner_filter = parts[1] if len(parts) > 1 else None
     matches = []
