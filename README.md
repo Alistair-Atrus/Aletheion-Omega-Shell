@@ -108,7 +108,7 @@ Admin commands — restricted to `BOT_ADMIN_IDS`:
 - `?glyph_add <glyph> <phonetic> <definition>`, `?glyph_remove <glyph>` — edit the glyph map at runtime
 - `?lore_remove <name>` — remove lore (searches all users' folders; an owner id is needed when several people hold lore of the same name)
 - `?add_collab <channel_id>`, `?remove_collab <channel_id>`, `?list_collab` — mark channels as collaborative (shared history instead of per-user)
-- `?reload` — reload the glyph map and lore without restarting
+- `?reload` — reload the glyph map and lore, push the staged workspace prompt (`anythingllm-system-prompt.md`, map section refreshed) into AnythingLLM whole, and sync `grimoire-chapters/` into the workspace by hash — without restarting
 - `?status` — version, glyphs, lore, AI backend, image backend, and QRNG sources
 - `?announce` — send the wake-up message on demand
 - `?restart` — restart the bot process in place (picks up a newly installed bot.py; AnythingLLM and Forge untouched)
@@ -121,7 +121,7 @@ There are two layers, and they do different jobs:
 - **`bot.py` is the structure — 100% of the deterministic behaviour.** Commands, admin gating, the glyph map, conversation history, lore loading, prompt building, the API calls, stripping the model's `<think>` reasoning, the glyph formatter, message splitting, and saving keys and history. If something is exact and repeatable, it lives here.
 - **The language model is the generation.** It chooses tone, wording, and which glyphs to use. A system prompt is an instruction, not a hard rule — which is why the bot does not trust the model on glyphs, and fixes the format itself after every reply.
 
-The AI is **local first**. The bot talks to **AnythingLLM** running on the same machine, with a local model (Qwen3-8B) in a workspace, via its OpenAI-compatible endpoint. AnythingLLM can also use the workspace's documents as retrieval context. If the local model is unavailable, the bot falls back to Claude, then Gemini, if those keys are set — leave them blank for local-only.
+The AI is **local first**. The bot talks to **AnythingLLM** running on the same machine, with a local model (Qwen3-8B) in a workspace, via its native thread API (per-user threads, above). AnythingLLM can also use the workspace's documents as retrieval context. If the local model is unavailable, the bot falls back to Claude, then Gemini, if those keys are set — leave them blank for local-only.
 
 Qwen3 is a reasoning model: it emits `<think>...</think>` before its answer. The bot tells it not to think aloud, strips any think block that still comes back, and gives the local model a larger token limit (4096) so the real answer is not truncated.
 
@@ -240,8 +240,8 @@ For 24/7, run it on something always-on: a VPS, a Raspberry Pi, or a bot host. S
 
 - **Your own glyph map:** replace `cybermancy/glyphs/glyph_map.json` with your own map in the same format — `{ "<glyph>": {"number": 1, "phonetic": "...", "definition": "..."} }` (number = position; the bot renumbers on save) — then `?reload`. Or add glyphs one at a time with `?glyph_add`.
 - **Your own lore:** add `.collapse` files to `cybermancy/lore/`, or use `?lore_add`.
-- **Your own documents:** upload them to the AnythingLLM workspace — they reach the model as retrieval context for AI commands.
-- **Your own voice:** the system prompt lives in `bot.py` (`GLYPHIC_CYBERMANCY_SYSTEM`). Change it there, restart, and the bot's voice changes with it. If you also set a system prompt in the AnythingLLM workspace, keep the two in sync — when they disagree, the old wording keeps coming back. The workspace copy is `anythingllm-system-prompt.md` in this repo: paste that file's contents into the workspace, and update it whenever the prompt in `bot.py` changes. `?reload` also pushes the current glyph map into the workspace prompt, so a map edit does not need a manual re-paste.
+- **Your own documents:** put chapter files in `grimoire-chapters/` and run `?reload` — the bot uploads/embeds changed files by hash and unembeds its previous managed copies, so the workspace always matches the folder. Documents you upload to the workspace by hand also work as retrieval context and are left alone.
+- **Your own voice:** the system prompt lives in `bot.py` (`GLYPHIC_CYBERMANCY_SYSTEM`), and the workspace copy is `anythingllm-system-prompt.md` in this repo. Keep the two in sync — when they disagree, the old wording keeps coming back. Do not paste into the AnythingLLM UI: `?reload` pushes the staged `anythingllm-system-prompt.md` into the workspace whole (glyph-map section refreshed from the live map), overwriting whatever is in the UI. Edit the file, then `?reload`.
 
 ## Notes
 
