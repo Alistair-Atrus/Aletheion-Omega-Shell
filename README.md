@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.20**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.21**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -133,7 +133,7 @@ This is the short version. [SETUP.md](SETUP.md) is the full from-scratch guide, 
 
 Clone this repo, or download it as a ZIP and extract it. You need `bot.py`, `cybermancy/glyphs/glyph_map.json`, `anythingllm-system-prompt.md`, `requirements.txt`, `.env.example`, `SETUP.md`, and `.gitignore`.
 
-You need **Python 3.10+** (3.11 / 3.12 recommended; tested on 3.15.2). Check with `python3 --version` (Windows: `py --version`).
+You need **Python 3.12+** (tested on 3.15.2). Check with `python3 --version` (Windows: `py --version`).
 
 ### 2. Install the dependencies
 
