@@ -7,7 +7,7 @@ Current files: `bot.py`, `cybermancy/glyphs/glyph_map.json` (134 glyphs), `requi
 
 | Thing | Required? | Notes |
 |---|---|---|
-| Python 3.10+ (3.11 / 3.12 recommended; tested on 3.15.2) | Yes | |
+| Python 3.12+ (tested on 3.15.2) | Yes | |
 | Discord bot token | Yes | From the Discord Developer Portal |
 | AnythingLLM, local, Qwen3-8B, workspace `cybermancy` | For AI commands | Same PC, `http://localhost:3001`. Claude / Gemini keys are optional cloud fallback |
 | `cybermancy/glyphs/glyph_map.json` | Yes | Included in this repo — 134 glyphs. The bot loads it on startup |
@@ -18,7 +18,7 @@ Current files: `bot.py`, `cybermancy/glyphs/glyph_map.json` (134 glyphs), `requi
 
 ```bash
 python3 --version
-# Windows: py --version — needs 3.10+
+# Windows: py --version — needs 3.12+
 ```
 
 Put the repo files in a folder, e.g. `C:\Users\<you>\glyphic-bot`.
