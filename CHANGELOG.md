@@ -10,6 +10,16 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.21] — Second blind audit batch (2026-12-23)
+
+- Glyph map can no longer be wiped by a parse error: existing file and in-memory map survive; all state writers atomic.
+- Gemini key in header, never URL; Discord-facing errors sanitized (raw errors to bot log only).
+- ?lore_remove owner filter fixed; ?decode single-pass (no re-expansion inside definitions); arithmetic prose (2 + 2, 3 × 4) no longer formats as glyphs.
+- Reasoning-only replies return directly instead of triggering fallback; ?quota includes Outshift/QCi; thread-create uses fresh snapshot; error strings cannot become image keys; response shapes guarded.
+- Per-user cooldowns: AI 3s, ?scry 5s, QRNG 20s, ?dream/?sigil 45s.
+- Docs: Python 3.12+. Forge shutdown uses configured port. HotBits draw serialized.
+- Malformed beacon timestamps excluded; display names cannot break SESSION; attachment text capped 50k/file.
+
 ## [2.0.20] — Audit holds closed (2026-12-23)
 
 - Queue: one AI generation at a time, one image at a time — simultaneous queries queue behind the heartbeat instead of contending for the card.
