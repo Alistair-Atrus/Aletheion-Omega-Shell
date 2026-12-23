@@ -76,7 +76,7 @@ ANYTHINGLLM_WORKSPACE=cybermancy
 
 ## 4. AnythingLLM (local AI)
 
-AnythingLLM must be running on the same PC, with Qwen3-8B loaded, in a workspace named `Cybermancy` (slug `cybermancy`). The bot calls its OpenAI-compatible endpoint, `POST http://localhost:3001/api/v1/openai/chat/completions`, with the workspace as the model. The workspace's documents are available to it as retrieval context.
+AnythingLLM must be running on the same PC, with Qwen3-8B loaded, in a workspace named `Cybermancy` (slug `cybermancy`). The bot uses AnythingLLM's native thread API — one thread per Discord user — with the OpenAI-compatible endpoint as fallback only if threads are disabled (`ANYTHINGLLM_THREADS=0`) or fail. The workspace's documents are available to it as retrieval context; `?reload` pushes the staged workspace prompt whole and syncs `grimoire-chapters/` into the workspace by hash.
 
 ## 5. Run it
 
