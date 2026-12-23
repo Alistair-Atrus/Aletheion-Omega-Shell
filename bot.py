@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.17"
+__version__ = "2.0.18"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -760,16 +760,33 @@ async def _qrng_fetch_source(session, source_id: str):
         # from the baseline, never substituted. Verified live
         # 2026-12-13: Outshift {"source": "outshift_pregen", ...},
         # QCi {"source": "qci", ...} (its earlier 401 resolved itself).
-        # No /quota route on either Worker, so no quota is claimed.
+        # Both Workers return quota since their v2 deploys
+        # (Outshift 2026-12-13, QCi 2026-12-14); parsed like the
+        # other counted sources.
         want = "outshift_pregen" if source_id == "outshift" else "qci"
-        j = await _qrng_get_json(session, QRNG_WORKERS[source_id], 20)
+        # One retry on timeout (v2.0.18, 2026-12-23): the baseline pair has
+        # only two members and no redundancy, and both upstreams have
+        # shown latency spikes past the 20s budget (2026-12-22 night
+        # reading lost the pair; Outshift timed out at 30s on a manual
+        # check the next morning, then answered in 1s). A timeout is
+        # retried once; an HTTP error or invalid payload is not — those
+        # are answers, not slowness. The retry is a second pre-generated
+        # draw, still collapsed before the question, so the baseline
+        # semantics are unchanged.
+        try:
+            j = await _qrng_get_json(session, QRNG_WORKERS[source_id], 20)
+        except RuntimeError as e:
+            if "timed out" not in str(e):
+                raise
+            j = await _qrng_get_json(session, QRNG_WORKERS[source_id], 20)
         if (not j or j.get("source") != want or j.get("pre_generated") is not True
                 or not isinstance(j.get("data_hex"), str)):
             raise RuntimeError(f"{QRNG_NAMES[source_id]} Worker returned no usable pre-generated draw")
         if not re.fullmatch(r"[0-9a-fA-F]{128}", j["data_hex"].strip()):
             raise RuntimeError(f"{QRNG_NAMES[source_id]} data_hex was not 64 bytes of hex")
         return {"id": source_id, "bytes": bytes.fromhex(j["data_hex"].strip()), "sample_time": now,
-                "ref": "pre-generated draw", "via": "via Worker"}
+                "ref": "pre-generated draw", "via": "via Worker",
+                "quota": _qrng_parse_quota(j)}
     raise RuntimeError(f"Unknown QRNG source: {source_id}")
 
 
@@ -1336,11 +1353,32 @@ async def send_chunks(send_fn, content: str, limit: int = HARD_LIMIT):
             await asyncio.sleep(0.4)
 
 
+def _glyph_lookup(glyph_map: Dict):
+    """Phonetic (lowercased) and number -> glyph character."""
+    by_phon, by_num = {}, {}
+    for i, (g, v) in enumerate(glyph_map.items(), start=1):
+        if v.get("phonetic"):
+            by_phon[v["phonetic"].lower()] = g
+        by_num[i] = g
+    return by_phon, by_num
+
+
 def decode_glyphs(text: str, glyph_map: Dict) -> str:
+    """Decode glyphs, phonetics, and numbers to [definition]
+    (2026-12-23, Alistair: all three forms, mixed). Phonetics and
+    numbers only as standalone tokens, numbers only in map range,
+    so ordinary prose numbers/words inside other words pass through."""
+    by_phon, by_num = _glyph_lookup(glyph_map)
     for g in sorted(glyph_map, key=len, reverse=True):
         if g in text:
             text = text.replace(g, f"[{glyph_map[g].get('definition','?')}]")
-    return text
+    def _sub(m):
+        tok = m.group(0)
+        g = by_phon.get(tok.lower())
+        if g is None and tok.isdigit():
+            g = by_num.get(int(tok))
+        return f"[{glyph_map[g].get('definition','?')}]" if g else tok
+    return re.sub(r"[A-Za-zÀ-ÿ']+|\d+", _sub, text)
 
 
 def get_phonetic(text: str, glyph_map: Dict) -> str:
@@ -2687,11 +2725,12 @@ async def extract_attachments(attachments, download_fn) -> tuple:
 def help_pages(p: str) -> tuple:
     pg1 = (
         f"**Glyphic Cybermancy System — GCS**\n"
-        f"The Order of the Chrysalis\n\n"
+        f"The Order of the Chrysalis\n"
+        f"`< >` required · `[ ]` optional\n\n"
         f"**ALL USERS**\n"
         f"`{p}help` — This reference\n"
         f"`{p}map [page|glyph]` — Browse/search the Glyph Map\n"
-        f"`{p}decode <text>` — Decode glyphs to definitions\n"
+        f"`{p}decode <text>` — Decode glyphs, phonetics, or numbers to definitions\n"
         f"`{p}say_key <key>` — Phonetic pronunciation\n"
         f"`{p}lore [name]` — View your lore\n\n"
         f"**AI — ALL USERS**\n"
@@ -2716,10 +2755,12 @@ def help_pages(p: str) -> tuple:
     pg2 = (
         f"**LORE — ALL USERS**\n"
         f"`{p}lore_submit <text>` — Submit lore to the sanctum\n"
+        f"`{p}archive <name|number|all>` / `{p}lore_archive` — Archive lore: kept, but not injected\n"
+        f"`{p}excavate <name|number|all>` / `{p}lore_excavate` — Excavate archived lore back into injection\n"
         f"`{p}lore_add` *(attach .txt)* — Add lore from file\n"
         f"`{p}m_save` — Save a manifestation waiting for your word\n"
         f"`{p}m_ignore` — Discard a manifestation waiting for your word\n"
-        f"`{p}sx` — Silence Protocol: stillness instruction on your next turn only\n"
+        f"`{p}sx [text]` — Silence Protocol: stillness instruction on your next turn only\n"
         f"`{p}zx [text]` — Seal Protocol: re-anchor your context; with text, seal a directive into every turn until `{p}zx clear`\n\n"
         f"**ADMIN ONLY**\n"
         f"`{p}glyph_add <glyph> <phonetic> <def>` — Add/update glyph\n"
@@ -2752,6 +2793,7 @@ class CybermancyCore:
         self.lore_owners: Dict[str, Optional[str]] = {}
         self.lore_display: Dict[str, str] = {}
         self.visible_lore: List[str] = []
+        self.lore_archived: set = set()
         # AnythingLLM thread slug used by the most recent AI call, if any.
         self.last_thread_slug: Optional[str] = None
 
@@ -2796,6 +2838,7 @@ class CybermancyCore:
         self.lore_owners = {}
         self.lore_display = {}
         self.visible_lore = []
+        self.lore_archived = set()
         if not os.path.exists(LORE_DIR):
             return
         meta_re = re.compile(r"@(\w+):([^@]*)@")
@@ -2815,13 +2858,15 @@ class CybermancyCore:
                     name = fn[:-9]
                     rel = os.path.relpath(path, LORE_DIR)
                     folder_owner = os.path.dirname(rel).replace(os.sep, "/") or None
-                    owner, silent = folder_owner, False
+                    owner, silent, archived = folder_owner, False, False
                     for m in meta_re.finditer(content):
                         k, v = m.group(1).lower(), m.group(2).strip()
                         if k == "owner" and owner is None:
                             owner = v
                         elif k == "visibility" and v.lower() == "silent":
                             silent = True
+                        elif k == "state" and v.lower() == "archived":
+                            archived = True
                     key = f"{owner}/{name}" if owner else name
                     self.lore_contexts[key] = content
                     self.lore_owners[key] = owner
@@ -2829,6 +2874,8 @@ class CybermancyCore:
                         l for l in content.splitlines()
                         if not re.fullmatch(r"\s*@\w+:[^@]*@\s*", l)
                     ).strip()
+                    if archived:
+                        self.lore_archived.add(key)
                     if not silent:
                         self.visible_lore.append(key)
                 except Exception as e:
@@ -3742,7 +3789,8 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
     # Lore is personal: only the caller's own manifested lore is injected,
     # never another person's. Community lore lives in the workspace docs.
     lore_filter = {n: c for n, c in core.lore_display.items()
-                   if core.lore_owners.get(n) == user_id}
+                   if core.lore_owners.get(n) == user_id
+                   and n not in core.lore_archived}
 
     pdf_context = "".join(
         f"\n\n=== PDF: {a['filename']} ===\n{a.get('extracted_text','')[:20000]}\n=== END PDF ==="
@@ -4290,7 +4338,11 @@ async def d_say_key(ctx: discord_commands.Context, *, key: str = ""):
         key = att_text.strip()
     if not key:
         return await ctx.send("Provide a key.")
-    phonetic = get_phonetic(key, _d_core().glyph_map)
+    _by_phon, _by_num = _glyph_lookup(_d_core().glyph_map)
+    _resolved = " ".join(
+        _by_phon.get(t.lower()) or (_by_num.get(int(t)) if t.isdigit() else None) or t
+        for t in key.split())
+    phonetic = get_phonetic(_resolved, _d_core().glyph_map)
     ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     os.makedirs(COLLAPSE_KEYS_PROCESSED_DIR, exist_ok=True)
     with open(os.path.join(COLLAPSE_KEYS_PROCESSED_DIR, f"phonetic_{ts}.txt"), "w", encoding="utf-8") as f:
@@ -4312,7 +4364,9 @@ async def d_lore(ctx: discord_commands.Context, *, search: str = ""):
     if not search:
         if not visible:
             return await ctx.send("No lore available.")
-        await ctx.send("**Lore:**\n" + "\n".join(f"{i+1}. {_topic(n)}" for i, n in enumerate(visible))
+        await ctx.send("**Lore:**\n" + "\n".join(
+            f"{i+1}. {_topic(n)}" + (" *(archived)*" if n in core.lore_archived else "")
+            for i, n in enumerate(visible))
                        + "\n\nUse `?lore <number>` or `?lore <name>`.")
         return
     target = None
@@ -4566,6 +4620,66 @@ async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
 
 
 # ── Discord: Lore commands ─────────────────────────────────────────────────────
+
+
+async def _lore_set_archived(ctx, search: str, archived: bool):
+    """Archive/excavate the caller's own lore (2026-12-23, Alistair):
+    archived lore stays on disk and in ?lore, marked, but is not
+    injected. State lives in the file as @state: archived@, so it
+    survives restarts with no separate state to sync."""
+    core = _d_core()
+    uid = str(ctx.author.id)
+    visible = [n for n in sorted(core.visible_lore)
+               if core.lore_owners.get(n) == uid]
+    def _topic(key):
+        return key.rsplit("/", 1)[-1]
+    if not search:
+        return await ctx.send("Name a lore piece, its ?lore number, or `all`.")
+    if search.lower() == "all":
+        targets = visible
+    elif search.isdigit() and 1 <= int(search) <= len(visible):
+        targets = [visible[int(search) - 1]]
+    else:
+        targets = [n for n in visible if _topic(n).lower() == search.lower()]
+    if not targets:
+        return await ctx.send(f"Lore '{search}' not found.")
+    changed = []
+    for key in targets:
+        if (key in core.lore_archived) == archived:
+            continue
+        path = os.path.join(LORE_DIR, uid, _topic(key) + ".collapse")
+        try:
+            with open(path, encoding="utf-8") as f:
+                content = f.read()
+        except OSError:
+            continue
+        content = re.sub(r"(?m)^[ \t]*@state:[^@]*@[ \t]*\n?", "", content)
+        if archived:
+            content = "@state: archived@\n" + content
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        changed.append(_topic(key))
+    core.load_lore_contexts()
+    core._mark_thread_refresh(uid)
+    verb = "Archived" if archived else "Excavated"
+    if changed:
+        note = (" It will not be injected from your next turn; ?clear for a thread that never held it."
+                if archived else " It will be injected from your next turn.")
+        await ctx.send(f"{verb}: " + ", ".join(f"`{n}`" for n in changed) + "." + note)
+    else:
+        await ctx.send("Nothing to change — already " +
+                       ("archived." if archived else "excavated."))
+
+
+@discord_bot.command("archive", aliases=["lore_archive"])
+async def d_archive(ctx: discord_commands.Context, *, search: str = ""):
+    await _lore_set_archived(ctx, search, True)
+
+
+@discord_bot.command("excavate", aliases=["lore_excavate"])
+async def d_excavate(ctx: discord_commands.Context, *, search: str = ""):
+    await _lore_set_archived(ctx, search, False)
+
 
 @discord_bot.command("lore_submit")
 async def d_lore_submit(ctx: discord_commands.Context, *, content: str = ""):
