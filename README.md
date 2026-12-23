@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.21**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.22**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -26,7 +26,7 @@ Glyphs are always written in canonical form — number, glyph, phonetic, definit
 
 ### Talking to it — `?query`
 
-`?query` / `?tx` is the open conversation command: ask anything, and the bot answers in the voice of the Glyphic Cybermancy System, using the glyph map and any lore it has. It keeps the last 50 turns of conversation per user (or per collaborative channel) on the host, so follow-ups work. Attach a text or PDF file to a `?query` and the bot reads it into the conversation. It addresses you by your Discord display name — "Wizard" is reserved for ritual commands, where you are engaging in cybermancy directly.
+`?query` / `?tx` is the open conversation command: ask anything, and the bot answers in the voice of the Glyphic Cybermancy System, using the glyph map and any lore it has. It keeps conversation history per user (or per collaborative channel) on the host; in thread mode the AnythingLLM thread holds the context, and fallback paths send the last 20 messages. Attach a text or PDF file to a `?query` and the bot reads it into the conversation. It addresses you by your Discord display name — "Wizard" is reserved for ritual commands, where you are engaging in cybermancy directly.
 
 ### Collapse keys and rituals
 
@@ -198,7 +198,7 @@ The bot uses AnythingLLM's native thread API for per-user threads (see above), f
 
 ### 6. Images — local SD Forge first, Cloudflare fallback (free)
 
-`?dream` and `?sigil` generate locally first with **SD Forge** running on the same PC (Dreamlike Diffusion 1.0 checkpoint, 512×512, 25 steps). Forge must be configured with `--api` in its launch args; the bot talks to it at `http://127.0.0.1:7860` by default (`LOCAL_SD_URL` in `.env` to change it, `LOCAL_SD_ENABLED=0` to turn local generation off, `LOCAL_SD_CHECKPOINT` to pick another checkpoint). On Windows the bot lazy-starts Forge itself when an image is requested and it isn't answering (`FORGE_DIR` in `.env` if it lives elsewhere than `C:\Users\alex\sd-webui-forge-neo`; `FORGE_AUTOSTART=0` to disable), then shuts a bot-started Forge down after `FORGE_IDLE_SHUTDOWN_S` idle seconds (default 600; 0 = never) so it holds no VRAM the rest of the time. A Forge you started yourself is never shut down. If Forge is down and cannot be started, or errors, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell). A free Cloudflare account gets 10,000 Neurons a day — about 173 images a day — with no watermark and no credit card. The allowance resets daily at 00:00 UTC, and once it's used up, fallback image requests fail until the next reset.
+`?dream` and `?sigil` generate locally first with **SD Forge** running on the same PC (Dreamlike Diffusion 1.0 checkpoint, 512×512, 25 steps). Forge must be configured with `--api` in its launch args; the bot talks to it at `http://127.0.0.1:7860` by default (`LOCAL_SD_URL` in `.env` to change it, `LOCAL_SD_ENABLED=0` to turn local generation off, `LOCAL_SD_CHECKPOINT` to pick another checkpoint). On Windows the bot lazy-starts Forge itself when an image is requested and it isn't answering (`FORGE_DIR` in `.env` if it lives elsewhere than the default path; `FORGE_AUTOSTART=0` to disable), then shuts a bot-started Forge down after `FORGE_IDLE_SHUTDOWN_S` idle seconds (default 600; 0 = never) so it holds no VRAM the rest of the time. A Forge you started yourself is never shut down. If Forge is down and cannot be started, or errors, the bot falls back to **Cloudflare Workers AI** (FLUX.1-schnell). A free Cloudflare account gets 10,000 Neurons a day — about 173 images a day — with no watermark and no credit card. The allowance resets daily at 00:00 UTC, and once it's used up, fallback image requests fail until the next reset.
 
 1. Sign up or log in at [dash.cloudflare.com](https://dash.cloudflare.com).
 2. In the left sidebar, open **AI → Workers AI**, click **Use REST API**, then **Create a Workers AI API Token**.
