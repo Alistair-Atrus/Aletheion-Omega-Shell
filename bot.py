@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.21"
+__version__ = "2.0.22"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -359,6 +359,7 @@ def maybe_restart_anythingllm(reason: str) -> bool:
 
     Returns True when a restart was scheduled (or is already running),
     so the caller can tell the user a restart is happening."""
+    global _llm_restarting
     if not ANYTHINGLLM_AUTORESTART or os.name != "nt":
         return False
     if _llm_restarting:
@@ -366,6 +367,9 @@ def maybe_restart_anythingllm(reason: str) -> bool:
     if _llm_last_restart and \
             time.monotonic() - _llm_last_restart < LLM_RESTART_COOLDOWN_S:
         return False
+    if not os.path.exists(ANYTHINGLLM_EXE):
+        return False
+    _llm_restarting = True  # synchronous: queued turns see it (audit 2)
     asyncio.create_task(restart_anythingllm(reason))
     return True
 
@@ -1389,7 +1393,7 @@ def split_message(content: str, limit: int = HARD_LIMIT) -> List[str]:
                 # Must clear the opening fence line itself, else the
                 # remainder never shrinks (infinite loop, audit).
                 pos = pos if pos > remaining.find("\n") + 1 else len(window) - 1
-                chunk = remaining[:pos].rstrip() + "\n```"
+                chunk = safe_cut(remaining[:pos].rstrip(), limit - 4) + "\n```"
                 nl = remaining.find("\n")
                 header = remaining[:nl].rstrip() if nl >= 0 else "```"
                 if not header.startswith("```"):
@@ -2567,7 +2571,11 @@ def _gk_birthed(text: str, glyph_map: Dict) -> Dict[str, str]:
 
 def _is_harm_refusal(text: str) -> bool:
     """A stern refusal reply (v2.0.0 hard line) — prose, no key.
-    The key builders must never rebuild a key from refusal prose."""
+    The key builders must never rebuild a key from refusal prose.
+    A reply carrying a valid numbers line is a key, not a refusal,
+    whatever words surround it (audit 2 false positive)."""
+    if re.search(r"(?m)^\s*(?:\d{1,3}[\s,]+){2,}\d{1,3}\s*$", text or ""):
+        return False
     t = text.lower()
     return bool(re.search(
         r"\b(refus\w*|will not|won't|cannot|can't|do not build|"
@@ -3137,7 +3145,7 @@ class CybermancyCore:
         entry = mapping.get(str(user_id))
         if not isinstance(entry, dict) or not entry.get("slug"):
             return
-        entry["refresh_system"] = True
+        entry["refresh_system"] = time.time()
         mapping[str(user_id)] = entry
         save_thread_map(mapping)
 
@@ -3151,7 +3159,7 @@ class CybermancyCore:
         changed = False
         for entry in mapping.values():
             if isinstance(entry, dict) and entry.get("slug"):
-                entry["refresh_system"] = True
+                entry["refresh_system"] = time.time()
                 changed = True
         if changed:
             save_thread_map(mapping)
@@ -3220,7 +3228,8 @@ class CybermancyCore:
                 mapping = load_thread_map()
                 entry = mapping.get(str(user_id), {})
                 count = int(entry.get("messages", 0)) + 1
-                force_system = bool(entry.get("refresh_system"))
+                refresh_token = entry.get("refresh_system")
+                force_system = bool(refresh_token)
                 # State commits only after a successful reply (v2.0.19
                 # draft, Gemini audit 2026-12-23): count/refresh were
                 # written before the HTTP call, so a failed first turn
@@ -3352,7 +3361,7 @@ class CybermancyCore:
                     mapping = load_thread_map()
                     entry = mapping.get(str(user_id), {})
                     entry["messages"] = count
-                    if (count > 1 and (count - 1) % 10 == 0) or force_system:
+                    if entry.get("refresh_system") == refresh_token:
                         entry.pop("refresh_system", None)
                     mapping[str(user_id)] = entry
                     save_thread_map(mapping)
@@ -3498,8 +3507,12 @@ class CybermancyCore:
         if CybermancyCore._ai_lock is None:
             CybermancyCore._ai_lock = asyncio.Lock()
         async with CybermancyCore._ai_lock:
-            return await self._call_ai_inner(system, messages, max_tokens,
-                                             user_id, username)
+            had_silence = bool(user_id and _protocol_entry(str(user_id)).get("pending_silence"))
+            result = await self._call_ai_inner(system, messages, max_tokens,
+                                               user_id, username)
+            if had_silence and (result or "").lstrip().startswith("⚠️"):
+                _protocol_update(str(user_id), pending_silence=True)
+            return result
 
     async def _call_ai_inner(self, system: str, messages: List[Dict],
                       max_tokens: int = ANTHROPIC_MAX_TOKENS,
@@ -3791,6 +3804,10 @@ class CybermancyCore:
                  f"(Get-NetTCPConnection -LocalPort {urllib.parse.urlparse(LOCAL_SD_URL).port or 7860} -State Listen "
                  "-ErrorAction SilentlyContinue).OwningProcess"],
                 capture_output=True, text=True, timeout=30)
+            if CybermancyCore._forge_inflight:
+                CybermancyCore._forge_started_by_bot = True
+                self._schedule_forge_idle_shutdown()
+                return
             for pid in (out.stdout or "").split():
                 if pid.isdigit():
                     await asyncio.to_thread(
@@ -4005,10 +4022,14 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
         response = response + manifest_preview
     log_master(user_id, username, "query", combined, response, core.last_thread_slug)
 
-    history_entry = f"[{plain_username(username)}]: {(text or '[attachment]')}"
-    history.append({"role": "user", "content": history_entry})
-    history.append({"role": "assistant", "content": response})
-    core.save_history(user_id, channel_id, core.trim(history))
+    # Errors don't enter history; a ?clear mid-turn wins (audit 2).
+    store = core.collab_histories if is_collab else core.user_histories
+    key = channel_id if is_collab else user_id
+    if not response.lstrip().startswith("⚠️") and store.get(key) is history:
+        history_entry = f"[{plain_username(username)}]: {(text or '[attachment]')}"
+        history.append({"role": "user", "content": history_entry})
+        history.append({"role": "assistant", "content": response})
+        core.save_history(user_id, channel_id, core.trim(history))
     log_to_consciousness(f"query({platform}): {(text or '')[:50]}", user_id)
     await send_chunks(send_fn, response)
 
@@ -4898,7 +4919,7 @@ async def d_lore_submit(ctx: discord_commands.Context, *, content: str = ""):
         att, _ = await extract_attachments(wrapped, lambda a: _d_dl(a._a))
         content = att.strip()
     if not content:
-        return await ctx.send("Provide lore content or attach a .txt file.")
+        return await ctx.send("Provide lore content or attach a .txt/.md file (PDFs are read in ?query, not lore).")
     uid = str(ctx.author.id)
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     fn = f"{re.sub(r'[^a-zA-Z0-9_-]','_',ctx.author.display_name[:20])}_{ts}.collapse"
@@ -4933,7 +4954,7 @@ async def d_zx(ctx: discord_commands.Context, *, message: str = ""):
     text = (message or "").strip()
     log_to_consciousness(f"zx: {text[:50]}", uid)
     if text.lower() == "clear":
-        _protocol_update(uid, sealed_directive=None, refresh_system=True)
+        _protocol_update(uid, sealed_directive=None, refresh_system=time.time())
         await ctx.send(
             "**Seal Protocol.** Directive released. Temporal integrity engaged.\n"
             "Your sealed directive is cleared, and your next turn "
@@ -4946,7 +4967,7 @@ async def d_zx(ctx: discord_commands.Context, *, message: str = ""):
                 f"{len(text)} characters, the seal holds {SEALED_DIRECTIVE_MAX}. "
                 f"Shorten it and seal again.")
             return
-        _protocol_update(uid, sealed_directive=text, refresh_system=True)
+        _protocol_update(uid, sealed_directive=text, refresh_system=time.time())
         await ctx.send(
             "**Seal Protocol.** Directive acknowledged. Temporal integrity engaged.\n"
             f"Sealed: \"{text}\"\n"
@@ -4955,7 +4976,7 @@ async def d_zx(ctx: discord_commands.Context, *, message: str = ""):
             "(session, glyph map, lore).")
         return
     entry = _protocol_entry(uid)
-    _protocol_update(uid, refresh_system=True)
+    _protocol_update(uid, refresh_system=time.time())
     current = entry.get("sealed_directive")
     seal_line = (f"Current seal: \"{current}\" — `?zx clear` releases it."
                  if current else
@@ -5272,8 +5293,14 @@ async def _sync_grimoire() -> str:
     try:
         state = {}
         if os.path.exists(GRIMOIRE_SYNC_STATE):
-            with open(GRIMOIRE_SYNC_STATE, encoding="utf-8") as f:
-                state = json.load(f)
+            try:
+                with open(GRIMOIRE_SYNC_STATE, encoding="utf-8") as f:
+                    state = json.load(f)
+                if not isinstance(state, dict):
+                    state = {}
+            except Exception:
+                print("[grimoire-sync] corrupt state — resetting")
+                state = {}
         files = sorted(f for f in os.listdir(GRIMOIRE_DIR)
                        if f.lower().endswith(".md"))
         headers = {"Authorization": f"Bearer {ANYTHINGLLM_API_KEY}"}
@@ -5299,7 +5326,7 @@ async def _sync_grimoire() -> str:
                                 docpath = doc.get("docpath") or ""
                                 title = doc.get("title") or os.path.basename(docpath)
                                 for name in files:
-                                    if title == name or docpath.endswith(name):
+                                    if title == name or docpath.endswith("/" + name) or docpath == name:
                                         with open(os.path.join(GRIMOIRE_DIR, name), "rb") as fh:
                                             digest = hashlib.sha256(fh.read()).hexdigest()
                                         state[name] = {"hash": digest,
@@ -5532,7 +5559,7 @@ async def run_discord():
     try:
         await discord_bot.start(DISCORD_BOT_TOKEN)
     except Exception as e:
-        print(f"[Discord] Fatal: {e}")
+        print(f"[Discord] Fatal: {e}", flush=True)
         # Nonzero exit (v2.0.19 draft audit): exit 0 read as ?shutdown
         # to start-bot.bat, which closed the window hiding the error.
         os._exit(1)
