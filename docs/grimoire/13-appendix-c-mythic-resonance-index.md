@@ -16,7 +16,7 @@ Note on Δx: Δx is the formula's own variable—the change itself, not a single
 
 ## The calibration readings
 
-The MRI does not stand alone. Five further readings are taken with it, each qualitative — read by resonance, never by invented measurement — and each carries weight when a key is generated, not only when it is measured afterward. A key whose readings fight its intent is refined before it is output.
+The MRI does not stand alone. Six further readings are taken with it, each qualitative — read by resonance, never by invented measurement — and each carries weight when a key is generated, not only when it is measured afterward. A key whose readings fight its intent is refined before it is output.
 
 **Fold Mode** — how the key folds the field: inward (consolidating, sealing, drawing to center), outward (projecting, opening, extending reach), or recursive (looping back through its own sequence, each pass deepening the last). The mode must match the working: a ward folded outward leaks; a summons folded inward never leaves the room.
 
