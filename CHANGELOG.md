@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.18] — Pair retry, lore archive, decode all forms (2026-12-23)
+
+- Baseline pair (Outshift/QCi) retries once on timeout; HTTP errors/invalid payloads are answers, not retried. Pair quota now parsed and shown — the quota line no longer reads "not counted yet" on success.
+- `?archive` / `?excavate` (aliases `?lore_archive` / `?lore_excavate`), per piece by name or ?lore number, or `all`: archived lore stays on disk and listed (marked), but is not injected. State is an `@state: archived@` tag in the file.
+- `?decode` and `?say_key` accept glyphs, phonetics, and numbers, mixed; phonetics/numbers as standalone tokens, numbers in map range.
+- Help page states its format key (`< >` required · `[ ]` optional); `?sx [text]` shown as it actually behaves.
+
 ## [2.0.17] — Label word is the meaning (2026-12-22)
 
 - Last first-clause survivor closed: label-(phonetic) shape (`alignment (iden)`) no longer eats the label and forces clause one (identity). The label word is preserved as the meaning slot — the face the reading chose. A garbled label (`Deserialize (reso)`) now shows as written, visible as data. Suite 194/194.
