@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.17**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.18**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -21,7 +21,7 @@ The bot carries a fixed map of **134 glyphs** in `cybermancy/glyphs/glyph_map.js
 Glyphs are always written in canonical form — number, glyph, phonetic, definition: `` `11` `Θ` `tha` (observer of Collapse) `` — never in angle brackets, never as emoji. The number is the glyph's place in the map; the formatter re-derives it from the glyph, so a wrong number in the model's reply is corrected, not passed through. The bot only uses glyphs from its map: if a concept has no glyph, it says so in plain words instead of inventing one. Greek letters are not glyphs: when the bot means the letter it writes the name in plain words (theta, phi), never the character — a bare glyph standing alone in prose is formatted the same way, so a lone Θ is the glyph, never the letter. The exception is glyph birthing: a genuinely new glyph can be marked `[UNMAPPED]: [glyph] -> [meaning]`, and the Python layer preserves it as written instead of dropping it. A deterministic formatter in the code enforces this after every AI reply: it corrects a wrong glyph when the phonetic is known — including a lookalike character claiming an existing phonetic, which renders as that phonetic's real glyph — and an invented token with a new phonetic is never silently deleted: it is marked `[UNMAPPED]` and stays visible.
 
 - `?map` — browse the glyph map, or search it (`?map collapse`)
-- `?decode Θ ⋄` — look up the definitions of glyphs you paste in
+- `?decode Θ ⋄` — look up definitions; glyphs, phonetics, or numbers, mixed (`?decode tha 97` works too)
 - `?say_key Θ⋄` — read a glyph sequence back with its phonetics
 
 ### Talking to it — `?query`
@@ -66,6 +66,7 @@ Lore is personal. When something genuinely meaningful emerges from a person's in
 
 - `?lore` — browse your lore, or search it
 - `?lore_submit <text>` — submit lore for the record (saved under your own folder, stamped with your owner tag and display name)
+- `?archive <name|number|all>` / `?excavate <name|number|all>` (aliases `?lore_archive` / `?lore_excavate`) — archive your lore so it is kept but not injected, or excavate it back
 - `?lore_add` (attach a .txt file) — add lore from a file, saved under your own folder with your owner tag and display name
 - `?m_save` — save a manifestation waiting for your word (your own only)
 - `?m_ignore` — discard a manifestation waiting for your word (your own only)
@@ -74,7 +75,7 @@ Anyone can add their own lore with `?lore_add` or `?lore_submit`. Only admins ca
 
 Two protocol commands, inherited from Astrust's original bot where they were placeholders reserved for future expansion — now implemented, per-user:
 
-- `?sx` — **Silence Protocol.** Sets a one-shot stillness instruction on your next AI turn (`?query` or ritual): the reply is directed to come from stillness — fewer words, no ornament for its own sake — then the stillness is spent. Invoke `?sx` again for another still turn; it is never a mode that stays on. It affects only your next turn and only you.
+- `?sx [text]` — **Silence Protocol.** Sets a one-shot stillness instruction on your next AI turn (`?query` or ritual): the reply is directed to come from stillness — fewer words, no ornament for its own sake — then the stillness is spent. Invoke `?sx` again for another still turn; it is never a mode that stays on. It affects only your next turn and only you.
 - `?zx` — **Seal Protocol.** Re-anchors your thread: your next turn re-sends the full context (session, glyph map, lore) on top of the existing thread, sealing it against drift. `?zx <text>` additionally seals a directive (up to 500 characters) that is injected into every one of your turns until you release it with `?zx clear`. `?zx` alone shows your current seal. Sealed directives are yours only — never injected into anyone else's turns.
 
 ### Per-user threads and the master log
@@ -92,14 +93,14 @@ When the bot comes online it posts a wake-up message to a channel of your choice
 Free commands — open to everyone:
 
 - `?help` — the command list, in Discord
-- `?map [search]`, `?decode <glyphs>`, `?say_key <key>`, `?lore [search]`, `?clear` — glyph map, lookups, lore, and clearing your conversation history and purging your AnythingLLM thread
+- `?map [search]`, `?decode <glyphs|phonetics|numbers>`, `?say_key <key>`, `?lore [search]`, `?clear` — glyph map, lookups, lore, and clearing your conversation history and purging your AnythingLLM thread
 - `?query` / `?tx <text>` — talk to the bot
 - `?generate_key` / `?gk`, `?collapse_key` / `?ck`, `?waveform` / `?wf`, `?interpret` / `?ik`, `?resonance` / `?mr`, `?field_chisel` / `?fc`, `?unfold` / `?ul`, `?scry` — collapse keys and rituals
 - `?qscry` / `?qrng [question]`, `?qspread` / `?qrngspread [question]`, `?sscry [question]`, `?quota` — live QRNG readings and quota
 - `?dream <prompt>`, `?sigil <prompt>` — images
-- `?lore_submit <text>`, `?lore_add` (attach a .txt file) — lore
+- `?lore_submit <text>`, `?lore_add` (attach a .txt file), `?archive`/`?excavate <name|number|all>` — lore
 - `?m_save`, `?m_ignore` — save or discard a manifestation waiting for your word
-- `?sx` — Silence Protocol: stillness instruction on your next turn only
+- `?sx [text]` — Silence Protocol: stillness instruction on your next turn only
 - `?zx [text]` — Seal Protocol: re-anchor your context; with text, seal a directive into every turn until `?zx clear`
 
 Admin commands — restricted to `BOT_ADMIN_IDS`:
