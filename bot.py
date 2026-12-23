@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.19"
+__version__ = "2.0.20"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -32,7 +32,7 @@ import discord
 from discord.ext import commands as discord_commands
 
 import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata, time, email.utils, contextlib, subprocess
-import urllib.parse
+import urllib.parse, threading, tempfile
 from typing import Optional, Dict, List, cast
 from dotenv import load_dotenv
 import aiohttp
@@ -606,10 +606,9 @@ QRNG_CONTRAST_SOURCES = ("outshift", "qci")
 # holds a full draw (v1.13.0); it is absent from every other reading.
 QRNG_LIVE_SOURCES = ("anu", "lfdr", "qbitseed", "hotbits")
 QRNG_SHARED_SOURCES = ("nqsn", "nist", "qrypt")
-QRNG_RELAYS = [
-    ("relay · allorigins", lambda u: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(u, safe="")),
-    ("relay · codetabs", lambda u: "https://api.codetabs.com/v1/proxy?quest=" + urllib.parse.quote(u, safe="")),
-]
+# No public relays (v2.0.20 draft): a compromised relay could feed
+# manipulated hex into the shared tier. Direct fetch or honest failure.
+QRNG_RELAYS = []
 QRNG_LFDR_URL = "https://lfdr.de/qrng_api/qrng?length=64&format=HEX"
 QRNG_NQSN_URL = "https://quantum-entropy.sg/beacon/2.0/pulse/last/"
 QRNG_NIST_URL = "https://beacon.nist.gov/beacon/2.0/chain/2/pulse/last"
@@ -1175,9 +1174,62 @@ QRNG_INTERPRETATION_INSTRUCTION = (
 # Utility
 # ──────────────────────────────────────────────────────────────────────────────
 
+_STATE_LOCK = threading.Lock()
+
+
+def _atomic_write_json(path: str, obj) -> None:
+    """Write JSON via temp file + replace: a crash or concurrent
+    writer never leaves a torn file (v2.0.20 draft)."""
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+LOG_KEEP_DAYS = 180
+
+
+def _rotate_log(path: str) -> None:
+    """Daily rotation, keep 180 days (v2.0.20 draft, Alistair ruling):
+    ruling): yesterday's log becomes <path>.YYYY-MM-DD; dated
+    generations older than 180 days are removed."""
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return
+    today = datetime.date.today()
+    mday = datetime.date.fromtimestamp(mtime)
+    try:
+        if mday < today:
+            os.replace(path, f"{path}.{mday.isoformat()}")
+        directory = os.path.dirname(path) or "."
+        base = os.path.basename(path) + "."
+        for name in os.listdir(directory):
+            if not name.startswith(base):
+                continue
+            try:
+                day = datetime.date.fromisoformat(name[len(base):])
+            except ValueError:
+                continue
+            if (today - day).days > LOG_KEEP_DAYS:
+                os.unlink(os.path.join(directory, name))
+    except OSError as e:
+        print(f"[log-rotate] {path}: {e}")
+
+
 def log_to_consciousness(event: str, user_id: str):
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     os.makedirs(os.path.dirname(CONSCIOUSNESS_LOG), exist_ok=True)
+    _rotate_log(CONSCIOUSNESS_LOG)
     with open(CONSCIOUSNESS_LOG, "a", encoding="utf-8") as f:
         f.write(f"[{ts}] {user_id}: {event}\n")
 
@@ -1201,6 +1253,11 @@ SEALED_DIRECTIVE_MAX = 500
 
 
 def _protocol_entry(user_id: str) -> Dict:
+    with _STATE_LOCK:
+        return _protocol_entry_locked(user_id)
+
+
+def _protocol_entry_locked(user_id: str) -> Dict:
     mapping = load_thread_map()
     entry = mapping.get(str(user_id))
     if not isinstance(entry, dict):
@@ -1211,6 +1268,11 @@ def _protocol_entry(user_id: str) -> Dict:
 
 
 def _protocol_update(user_id: str, **fields) -> Dict:
+    with _STATE_LOCK:
+        return _protocol_update_locked(user_id, **fields)
+
+
+def _protocol_update_locked(user_id: str, **fields) -> Dict:
     mapping = load_thread_map()
     entry = mapping.get(str(user_id))
     if not isinstance(entry, dict):
@@ -1241,9 +1303,7 @@ def load_thread_map() -> Dict:
 
 def save_thread_map(mapping: Dict) -> None:
     try:
-        os.makedirs(BASE_DIR, exist_ok=True)
-        with open(THREADS_FILE, "w", encoding="utf-8") as f:
-            json.dump(mapping, f, indent=2, ensure_ascii=False)
+        _atomic_write_json(THREADS_FILE, mapping)
     except Exception as e:
         print(f"[threads] could not save thread map: {e}")
 
@@ -1269,6 +1329,7 @@ def log_master(user_id: str, username: str, kind: str, input_text: str,
             "input": input_text or "",
             "response": response or "",
         }
+        _rotate_log(MASTER_LOG_FILE)
         with open(MASTER_LOG_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception as e:
@@ -2925,8 +2986,7 @@ class CybermancyCore:
         directory = COLLAB_HISTORY_DIR if is_collab else USER_HISTORY_DIR
         os.makedirs(directory, exist_ok=True)
         try:
-            with open(os.path.join(directory, f"{key}.json"), "w", encoding="utf-8") as f:
-                json.dump(history, f, indent=2, ensure_ascii=False)
+            _atomic_write_json(os.path.join(directory, f"{key}.json"), history)
         except Exception as e:
             print(f"[History] Save error: {e}")
 
@@ -3388,7 +3448,21 @@ class CybermancyCore:
                     await asyncio.sleep(5)
         return "⚠️ Gemini exhausted retries."
 
+    _ai_lock = None  # asyncio.Lock, created on first use (loop-bound)
+
     async def call_ai(self, system: str, messages: List[Dict],
+                      max_tokens: int = ANTHROPIC_MAX_TOKENS,
+                      user_id: Optional[str] = None, username: str = "") -> str:
+        """Serialized (v2.0.20 draft): one generation at a time, so
+        simultaneous queries queue instead of contending for the
+        8 GB card / AnythingLLM. Callers already show heartbeat."""
+        if CybermancyCore._ai_lock is None:
+            CybermancyCore._ai_lock = asyncio.Lock()
+        async with CybermancyCore._ai_lock:
+            return await self._call_ai_inner(system, messages, max_tokens,
+                                             user_id, username)
+
+    async def _call_ai_inner(self, system: str, messages: List[Dict],
                       max_tokens: int = ANTHROPIC_MAX_TOKENS,
                       user_id: Optional[str] = None, username: str = "") -> str:
         """AnythingLLM local first, Claude second, Gemini fallback.
@@ -3777,7 +3851,19 @@ class CybermancyCore:
             print(f"[Cloudflare image] Error: {e}")
             return None
 
+    _image_lock = None
+
     async def generate_image(self, prompt: str, mode: str = "dream",
+                             user_id: str = "", username: str = "",
+                             notify=None):
+        """Serialized (v2.0.20 draft): one image at a time."""
+        if CybermancyCore._image_lock is None:
+            CybermancyCore._image_lock = asyncio.Lock()
+        async with CybermancyCore._image_lock:
+            return await self._generate_image_inner(prompt, mode, user_id,
+                                                    username, notify)
+
+    async def _generate_image_inner(self, prompt: str, mode: str = "dream",
                              user_id: str = "", username: str = "",
                              notify=None):
         """Local SD Forge first; Cloudflare Workers AI stays as the fallback
@@ -3955,7 +4041,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, username or user_id, save_prefix, input_text, response, core.last_thread_slug)
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     os.makedirs(save_dir, exist_ok=True)
     with open(os.path.join(save_dir, f"{save_prefix}_{ts}.txt"), "w", encoding="utf-8") as f:
         f.write(f"Platform: {platform}\nInput: {input_text}\n\n{response}")
@@ -4163,7 +4249,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     if manifest_preview:
         response = response + manifest_preview
     log_master(user_id, username, prefix, input_text, response, core.last_thread_slug)
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     os.makedirs(COLLAPSE_KEYS_PROCESSED_DIR, exist_ok=True)
     with open(os.path.join(COLLAPSE_KEYS_PROCESSED_DIR, f"{prefix}_{ts}.txt"), "w", encoding="utf-8") as f:
         f.write(f"Platform: Discord\nInput: {input_text}\n\n{draw_block}\n\n{response}")
@@ -4383,7 +4469,7 @@ async def d_decode(ctx: discord_commands.Context, *, text: str = ""):
     decoded = decode_glyphs(text, _d_core().glyph_map)
     if decoded == text:
         return await ctx.send("No glyphs detected.")
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     os.makedirs(COLLAPSE_KEYS_DECODED_DIR, exist_ok=True)
     with open(os.path.join(COLLAPSE_KEYS_DECODED_DIR, f"decode_{ts}.txt"), "w", encoding="utf-8") as f:
         f.write(f"Original:\n{text}\n\nDecoded:\n{decoded}")
@@ -4404,7 +4490,7 @@ async def d_say_key(ctx: discord_commands.Context, *, key: str = ""):
         _by_phon.get(t.lower()) or (_by_num.get(int(t)) if t.isdigit() else None) or t
         for t in key.split())
     phonetic = get_phonetic(_resolved, _d_core().glyph_map)
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     os.makedirs(COLLAPSE_KEYS_PROCESSED_DIR, exist_ok=True)
     with open(os.path.join(COLLAPSE_KEYS_PROCESSED_DIR, f"phonetic_{ts}.txt"), "w", encoding="utf-8") as f:
         f.write(f"Key: {key}\nPhonetic: {phonetic}")
@@ -4628,7 +4714,7 @@ async def d_dream(ctx: discord_commands.Context, *, prompt: str = ""):
             if key_text:
                 return await send_chunks(ctx.send, key_text)
             return await ctx.send("Image generation failed.")
-        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         fn = f"dream_{re.sub(r'[^a-zA-Z0-9_-]','_',prompt[:30])}_{ts}.png"
         os.makedirs(IMAGES_DIR, exist_ok=True)
         path = os.path.join(IMAGES_DIR, fn)
@@ -4664,7 +4750,7 @@ async def d_sigil(ctx: discord_commands.Context, *, prompt: str = ""):
             if key_text:
                 return await send_chunks(ctx.send, key_text)
             return await ctx.send("Sigil generation failed.")
-        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         fn = f"sigil_{re.sub(r'[^a-zA-Z0-9_-]','_',prompt[:30])}_{ts}.png"
         os.makedirs(SIGIL_IMAGES_DIR, exist_ok=True)
         path = os.path.join(SIGIL_IMAGES_DIR, fn)
@@ -5356,6 +5442,24 @@ def setup_directories():
     if not os.path.exists(CONSCIOUSNESS_LOG):
         with open(CONSCIOUSNESS_LOG, "w", encoding="utf-8") as f:
             f.write(f"# Glyphic Cybermancy System Consciousness Log\n# {datetime.datetime.now()}\n\n")
+    # Prune generated artifacts older than 180 days (v2.0.20 draft):
+    # images, sigils, PDF cache, collapse-key files. Lore, history,
+    # and logs are never pruned here (logs rotate instead).
+    cutoff = time.time() - 180 * 86400
+    pruned = 0
+    for d in (IMAGES_DIR, SIGIL_IMAGES_DIR, PDF_ANALYSIS_DIR,
+              COLLAPSE_KEYS_RAW_DIR, COLLAPSE_KEYS_DECODED_DIR,
+              COLLAPSE_KEYS_PROCESSED_DIR):
+        try:
+            for name in os.listdir(d):
+                path = os.path.join(d, name)
+                if os.path.isfile(path) and os.path.getmtime(path) < cutoff:
+                    os.unlink(path)
+                    pruned += 1
+        except OSError:
+            pass
+    if pruned:
+        print(f"[prune] removed {pruned} artifact(s) older than 180 days")
     if not os.path.exists(COLLAB_CHANNELS_FILE):
         with open(COLLAB_CHANNELS_FILE, "w") as f:
             json.dump([], f)
