@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.18**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.19**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -34,7 +34,7 @@ These are the bot's main working tools. Each takes a phrase or a key and returns
 
 | Command | Alias | What it does |
 |---|---|---|
-| `?generate_key <phrase>` | `?gk` | Turns a phrase into a glyph key: the model picks glyphs by number from a numbered index, and the code builds the key — raw sequence, then the phonetic line. No interpretation; the key stands alone (use `?ik` or `?tx` to interpret it). Each glyph is used at most once. |
+| `?generate_key <phrase>` | `?gk` | Turns a phrase into a glyph key: the model picks glyphs by number from a numbered index, and the code builds the key — raw sequence, then the phonetic line. No interpretation; the key stands alone (use `?ik` or `?tx` to interpret it). Each glyph is used at most twice — repetition is sequence, not filler. |
 | `?collapse_key <intent>` | `?ck` | Builds a collapse key from an intent |
 | `?waveform <incantation>` | `?wf` | Reads an incantation as a waveform |
 | `?interpret <key>` | `?ik` | Interprets a glyph key you give it |
