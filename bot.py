@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.14"
+__version__ = "2.0.15"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1510,9 +1510,12 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     _glyph_to_number: Dict[str, int] = {g: i + 1 for i, g in enumerate(glyph_map)}
     _number_to_glyph: Dict[int, str] = {i + 1: g for i, g in enumerate(glyph_map)}
 
-    def formatted(g: str) -> str:
-        return (f"`{_glyph_to_number[g]}` `{g}` "
-                f"`{glyph_map[g].get('phonetic', g)}` ({_gk_meaning(g, glyph_map, {})})")
+    def formatted(g: str, meaning=None) -> str:
+        # DRAFT B (2026-12-22): the model's meaning comes through
+        # untouched; no meaning written, none added.
+        base = (f"`{_glyph_to_number[g]}` `{g}` "
+                f"`{glyph_map[g].get('phonetic', g)}`")
+        return base + (f" ({meaning})" if meaning else "")
 
     # Reverse lookup: phonetic -> glyph, only where the phonetic is
     # unique in the map.
@@ -1738,8 +1741,8 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
                 if bracket.strip().lower() not in clauses and \
                         (meaning is None or bracket.strip().lower()
                          != meaning.strip().lower()):
-                    return formatted(g) + " [" + bracket + "]"
-            return formatted(g)
+                    return formatted(g, m.group(4)) + " [" + bracket + "]"
+            return formatted(g, m.group(4))
         if g in _COMPOUND_PARTS:
             return _decomposed(g)
         ph = m.group(3).strip().strip("`").lower()
@@ -1814,7 +1817,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
                 and ph.lower() not in _unique_lower \
                 and ph not in known_phonetics:
             return formatted(g) + " " + ph + tail
-        return formatted(g) + tail
+        return formatted(g, meaning) + tail
     text = re.sub(
         r"(?<![\d`])`?(\d{1,3})`? `?(" + pattern + r")`?"
         r"(?: `?([A-Za-zÀ-ÿ'’\-]+)`?(?: \(([^)\n]{1,80})\))?"
@@ -2300,8 +2303,11 @@ def _gk_render_key(seq: List[str], glyph_map: Dict, birthed: Dict) -> tuple:
         return tail.split()[0] if tail.split() else g
     def _entry(g: str) -> str:
         if g in glyph_map:
-            return (f"`{_numbers[g]}` `{g}` `{_phon(g)}` "
-                    f"({_gk_meaning(g, glyph_map, birthed)})")
+            # DRAFT B: ?gk key line carries the FULL definition —
+            # the model supplies numbers only, so the map speaks whole.
+            full = glyph_map[g].get("definition", "")
+            full = full[0].lower() + full[1:] if full else _phon(g)
+            return f"`{_numbers[g]}` `{g}` `{_phon(g)}` ({full})"
         return f"`{g}` `{_phon(g)}` ({_gk_meaning(g, glyph_map, birthed)})"
     phonetic_line = " ".join(_entry(g) for g in seq)
     return raw, phonetic_line
