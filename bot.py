@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.15"
+__version__ = "2.0.16"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2213,7 +2213,16 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             if (m.group(4).strip().strip("`").lower()
                     == glyph_map[g].get("phonetic", "").lower()
                     and _is_meaning_of(g, m.group(5))):
-                return m.group(1)
+                # v2.0.16: triple may carry no meaning (rule B) —
+                # keep the model's meaning, drop only the phonetic
+                # echo; a meaning that is just the phonetic again
+                # drops whole.
+                if m.group(1).rstrip().endswith(")"):
+                    return m.group(1)
+                if (m.group(5).strip().strip("`").lower()
+                        == glyph_map[g].get("phonetic", "").lower()):
+                    return m.group(1)
+                return m.group(1) + f" ({m.group(5)})"
             return m.group(0)
         if _is_meaning_of(g, m.group(3)):
             return m.group(1)
@@ -2229,6 +2238,36 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             r"|\s+([A-Za-zÀ-ÿ'’\-]+)\s*\(([^)\n]{1,80})\)"
             r"|\s+(?:([A-Za-zÀ-ÿ'’\-]+)\s+)?\[UNMAPPED\](?!\s*:))",
             _collapse_echo, text)
+        if _collapsed == text:
+            break
+        text = _collapsed
+    # v2.0.16 bare-triple echo: under rule B the triple may carry
+    # no meaning, so the model's trailing " phonetic (meaning)" /
+    # " phonetic [UNMAPPED]" is not covered by the pass above.
+    # Drop the phonetic echo, keep the model's meaning.
+    def _collapse_bare_echo(m):
+        g = m.group(2)
+        if g not in glyph_map:
+            return m.group(0)
+        ph = glyph_map[g].get("phonetic", "").lower()
+        if m.group(3) is not None:  # phonetic (meaning)
+            if (m.group(3).strip().strip("`").lower() == ph
+                    and _is_meaning_of(g, m.group(4))):
+                if m.group(4).strip().strip("`").lower() == ph:
+                    return m.group(1)
+                return m.group(1) + f" ({m.group(4)})"
+            return m.group(0)
+        # phonetic [UNMAPPED] / bare [UNMAPPED]
+        if (m.group(5) is None
+                or m.group(5).strip().strip("`").lower() == ph):
+            return m.group(1)
+        return m.group(0)
+    for _ in range(4):
+        _collapsed = re.sub(
+            r"(`\d{1,3}` `(" + pattern + r")` `[^`\n]{1,24}`)"
+            r"(?:\s+([A-Za-zÀ-ÿ'’\-]+)\s*\(([^)\n]{1,80})\)"
+            r"|\s+(?:([A-Za-zÀ-ÿ'’\-]+)\s+)?\[UNMAPPED\](?!\s*:))",
+            _collapse_bare_echo, text)
         if _collapsed == text:
             break
         text = _collapsed
