@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.16"
+__version__ = "2.0.17"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2092,7 +2092,12 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         _before = m.string[:m.start()].rstrip()
         if _before.endswith(g) or _before.endswith(f"`{g}`"):
             return m.group(0)
-        meaning = _gk_meaning(g, glyph_map, {})
+        # v2.0.17 (2026-12-22, Alistair approved): the label
+        # word is the model's chosen face — preserve it as the
+        # meaning slot instead of forcing the map's first clause
+        # (meaning rule B, 2.0.15: "alignment (iden)" must not become
+        # (identity)). Nothing appended beyond what the model wrote.
+        meaning = word
         trailing = m.group(3) or ""
         if trailing:
             inner = trailing.strip()[1:-1].strip().strip("`")
