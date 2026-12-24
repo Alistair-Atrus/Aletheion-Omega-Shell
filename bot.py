@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.22"
+__version__ = "2.0.23"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -2180,6 +2180,11 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             # are not a phonetic — most likely a meaning). Do not
             # override that decision by marking it invented.
             return m.group(0)
+        if tok.lower() in _unique_lower and any(ord(ch) > 127 for ch in tok):
+            # Accented phonetic standing as label (codé (codex entry)):
+            # é makes it glyph-like, but it is a known phonetic — its
+            # glyph, meaning preserved (2026-12-23 live split).
+            return formatted(_unique_lower[tok.lower()]) + f" ({ph})"
         if not _is_glyph_like(tok):
             return m.group(0)
         if ph.lower() in _unique_lower:
@@ -2237,7 +2242,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
                 # A (meaning) already follows: keep it, append none.
                 return f"`{_glyph_to_number[g]}` `{g}` `{ph}`{trailing}"
         return f"`{_glyph_to_number[g]}` `{g}` `{ph}` ({meaning}){trailing}"
-    text = re.sub(r"(?<![A-Za-z0-9'’`\-])([A-Za-z][A-Za-z'’\-]{0,23})\s*\(\s*`?([^)`\n]{1,24}?)`?\s*\)(\s*\([^)\n]*\))?",
+    text = re.sub(r"(?<![A-Za-zÀ-ÿ0-9'’`\-])([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’\-]{0,23})\s*\(\s*`?([^)`\n]{1,24}?)`?\s*\)(\s*\([^)\n]*\))?",
                   _label_phonetic, text)
 
     # E. Backticked glyph alone: `Θ`. A map glyph is normalised to its
