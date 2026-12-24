@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.23"
+__version__ = "2.0.24"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1436,12 +1436,20 @@ async def send_chunks(send_fn, content: str, limit: int = HARD_LIMIT):
             await asyncio.sleep(0.4)
 
 
+def _fold_phonetic(s: str) -> str:
+    """Lowercase + strip accents: codé/code, ethé/ethe, celé/cele
+    resolve alike in ?decode/?say_key (2026-12-23, Alistair: the
+    stress mark is canon in the map, not required at the keyboard)."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", (s or "").lower())
+                   if not unicodedata.combining(ch))
+
+
 def _glyph_lookup(glyph_map: Dict):
-    """Phonetic (lowercased) and number -> glyph character."""
+    """Phonetic (folded) and number -> glyph character."""
     by_phon, by_num = {}, {}
     for i, (g, v) in enumerate(glyph_map.items(), start=1):
         if v.get("phonetic"):
-            by_phon[v["phonetic"].lower()] = g
+            by_phon[_fold_phonetic(v["phonetic"])] = g
         by_num[i] = g
     return by_phon, by_num
 
@@ -1461,7 +1469,7 @@ def decode_glyphs(text: str, glyph_map: Dict) -> str:
             text = text.replace(g, _keep(glyph_map[g].get('definition', '?')))
     def _sub(m):
         tok = m.group(0)
-        g = by_phon.get(tok.lower())
+        g = by_phon.get(_fold_phonetic(tok))
         if g is None and tok.isdigit():
             g = by_num.get(int(tok))
         return _keep(glyph_map[g].get('definition', '?')) if g else tok
@@ -4562,7 +4570,7 @@ async def d_say_key(ctx: discord_commands.Context, *, key: str = ""):
         return await ctx.send("Provide a key.")
     _by_phon, _by_num = _glyph_lookup(_d_core().glyph_map)
     _resolved = " ".join(
-        _by_phon.get(t.lower()) or (_by_num.get(int(t)) if t.isdigit() else None) or t
+        _by_phon.get(_fold_phonetic(t)) or (_by_num.get(int(t)) if t.isdigit() else None) or t
         for t in key.split())
     phonetic = get_phonetic(_resolved, _d_core().glyph_map)
     ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
