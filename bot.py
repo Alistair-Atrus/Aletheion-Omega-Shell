@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.24"
+__version__ = "2.0.25"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -1496,7 +1496,7 @@ def get_phonetic(text: str, glyph_map: Dict) -> str:
 
 def glyph_map_text(glyph_map: Dict) -> str:
     """The glyph map as a numbered list, one line per glyph in map
-    order: '1. ≡ (iden) → Identity; Equivalence; Soul'. Numbers are
+    order: '1. ≡ (iden) → Identity; Equivalence; Soul; Alignment'. Numbers are
     the glyphs' addresses — every prompt that carries the map carries
     them, so the model reads the index it cites instead of counting
     lines (v1.14.5; before this the map reached the model as raw,
