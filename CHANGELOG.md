@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.24] — Accent-folded decode (2026-12-23)
+
+- ?decode/?say_key phonetic lookup folds accents: code/ethe/cele resolve to codé/ethé/celé. Stress mark stays canon in the map; not required at the keyboard.
+
 ## [2.0.23] — Accented phonetics (2026-12-23)
 
 - Formatter: accented phonetic as label (codé (codex entry), ethé, celé) renders its glyph canonically instead of being birthed [UNMAPPED] — é made it glyph-like to step D2. Label-step regex widened to accented letters. Accents kept by ruling: they mark stress; phonetics are vibrated.
