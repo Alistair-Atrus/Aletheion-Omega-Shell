@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.25] — ≡ (iden) definition: Alignment (2026-12-24)
+
+- Glyph 1 ≡ (iden) definition is now "Identity; Equivalence; Soul; Alignment" (Alistair's ruling). Synced in glyph_map.json, the workspace prompt map, the glyph_map_text() docstring example, and the grimoire (Appendix A glyph list and the Chapter IV mapping example, master + mirror + chapter child). No other glyph, number, or wording changes.
+
 ## [2.0.24] — Accent-folded decode (2026-12-23)
 
 - ?decode/?say_key phonetic lookup folds accents: code/ethe/cele resolve to codé/ethé/celé. Stress mark stays canon in the map; not required at the keyboard.
