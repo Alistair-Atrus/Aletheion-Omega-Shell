@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.0.26] — Claude blind audit (2026-12-25)
+
+- Critical: AnythingLLM auto-restart deadlock fixed (flag ownership).
+- ?decode placeholder corruption fixed; attachments stream chunked; AI-down no longer blocks image generation; SESSION/LORE ride refresh turns, flag consumed only when sent.
+- ?clear preserves sealed directive/pending silence; failed glyph-map load refuses overwrite; start-bot.bat v4.4 in repo; Claude fallback model updated.
+- AI queue capped at 8; ?m_save pop-after-write; ?add_collab validation; ?say_key chunked.
+
 ## [2.0.25] — ≡ (iden) definition: Alignment (2026-12-24)
 
 - Glyph 1 ≡ (iden) definition is now "Identity; Equivalence; Soul; Alignment" (Alistair's ruling). Synced in glyph_map.json, the workspace prompt map, the glyph_map_text() docstring example, and the grimoire (Appendix A glyph list and the Chapter IV mapping example, master + mirror + chapter child). No other glyph, number, or wording changes.
