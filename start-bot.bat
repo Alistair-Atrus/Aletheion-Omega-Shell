@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM  Aletheion Omega-Shell — auto-start on login  (v4.2)
+REM  Aletheion Omega-Shell — auto-start on login  (v4.4)
 REM  Asks before launching anything, stages, then asks again
 REM  before launching the bot.
 REM
@@ -35,6 +35,10 @@ REM  call past its timeout) and localhost can resolve to IPv6
 REM  while the server listens on IPv4. curl skips the proxy and
 REM  127.0.0.1 skips the resolution question. The bot itself was
 REM  never affected: Python ignores the system proxy.
+REM  v4.3: AnythingLLM launches with its own hidden console
+REM  (Start-Process -WindowStyle Hidden) so its backend logs
+REM  no longer flood this window. The app window itself still
+REM  shows normally; only the inherited console is suppressed.
 REM  v4.2: confirmation first — the script asks "Prime the
 REM  Glyphic Cybermancy System?" before launching AnythingLLM
 REM  or anything else. Say No and nothing starts at all.
@@ -58,7 +62,7 @@ if %ERRORLEVEL% EQU 0 (
 ) else (
     if exist "%ANYTHINGLLM_EXE%" (
         echo Starting AnythingLLM...
-        powershell -NoProfile -Command "Start-Process -FilePath '%ANYTHINGLLM_EXE%'" >NUL 2>&1
+        powershell -NoProfile -Command "Start-Process -FilePath '%ANYTHINGLLM_EXE%' -WindowStyle Hidden" >NUL 2>&1
     ) else (
         echo WARNING: AnythingLLM not found at %ANYTHINGLLM_EXE%
         echo Continuing anyway - start AnythingLLM by hand and the bot
@@ -111,9 +115,14 @@ if %ERRORLEVEL% EQU 2 goto STANDDOWN
 
 REM --- 5. Launch the bot in its venv, from its own folder. ---
 echo Engaging...
+set GCS_BAT_SUPERVISED=1
+:RUN_BOT
 ".\.venv\Scripts\python.exe" bot.py
-
-REM If the bot exits (crash or Ctrl+C), keep the window open so the
+REM Exit 42 = ?restart: relaunch in this same window.
+if %ERRORLEVEL% EQU 42 goto RUN_BOT
+REM Exit 0 = ?shutdown: clean stop, close the window.
+if %ERRORLEVEL% EQU 0 goto :EOF
+REM Anything else (crash or Ctrl+C): keep the window open so the
 REM error stays visible instead of the window vanishing.
 echo.
 echo The bot stopped. Press any key to close this window.
