@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.25"
+__version__ = "2.0.26"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -95,7 +95,7 @@ ANNOUNCE_MESSAGE    = os.getenv(
 DEFAULT_PREFIX    = "?"
 MAX_HISTORY_TURNS = 50
 
-CLAUDE_MODEL         = "claude-sonnet-4-20250514"
+CLAUDE_MODEL         = "claude-sonnet-5-6"
 ANTHROPIC_API_URL    = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_MAX_TOKENS = 2048
 
@@ -296,20 +296,17 @@ async def _announce_llm_restart(message: str):
 async def restart_anythingllm(reason: str) -> bool:
     """Kill and relaunch AnythingLLM, wait for /api/ping. Background task."""
     global _llm_restarting, _llm_last_restart
-    if _llm_restarting:
-        print("[AI] AnythingLLM restart already in progress — skipping.", flush=True)
-        return False
+    # Flag is set synchronously by maybe_restart_anythingllm (audit 2);
+    # this task owns it and must clear it on every exit (audit 3
+    # deadlock: guarding on it here bailed before the finally).
     if time.monotonic() - _llm_last_restart < LLM_RESTART_COOLDOWN_S and _llm_last_restart:
         print("[AI] AnythingLLM auto-restart on cooldown — skipping.", flush=True)
+        _llm_restarting = False
         return False
-    if os.name != "nt":
-        print("[AI] AnythingLLM auto-restart is Windows-only — skipping.", flush=True)
+    if os.name != "nt" or not os.path.exists(ANYTHINGLLM_EXE):
+        print("[AI] AnythingLLM auto-restart unavailable — skipping.", flush=True)
+        _llm_restarting = False
         return False
-    if not os.path.exists(ANYTHINGLLM_EXE):
-        print(f"[AI] AnythingLLM exe not found at {ANYTHINGLLM_EXE} — "
-              f"cannot auto-restart. Set ANYTHINGLLM_EXE in .env.", flush=True)
-        return False
-    _llm_restarting = True
     _llm_last_restart = time.monotonic()
     try:
         print(f"[AI] Restarting AnythingLLM ({reason})…", flush=True)
@@ -1463,7 +1460,13 @@ def decode_glyphs(text: str, glyph_map: Dict) -> str:
     stash = []
     def _keep(defn):
         stash.append(f"[{defn}]")
-        return f"\x00DEC{len(stash) - 1}\x00"
+        n, tag = len(stash) - 1, ""
+        while True:
+            tag = chr(97 + n % 26) + tag
+            n = n // 26 - 1
+            if n < 0:
+                break
+        return f"\x00DEC{tag}\x00"
     for g in sorted(glyph_map, key=len, reverse=True):
         if g in text:
             text = text.replace(g, _keep(glyph_map[g].get('definition', '?')))
@@ -1474,7 +1477,12 @@ def decode_glyphs(text: str, glyph_map: Dict) -> str:
             g = by_num.get(int(tok))
         return _keep(glyph_map[g].get('definition', '?')) if g else tok
     text = re.sub(r"[A-Za-zÀ-ÿ']+|\d+", _sub, text)
-    return re.sub(r"\x00DEC(\d+)\x00", lambda m: stash[int(m.group(1))], text)
+    def _restore(m):
+        n = 0
+        for ch in m.group(1):
+            n = n * 26 + (ord(ch) - 96)
+        return stash[n - 1]
+    return re.sub(r"\x00DEC([a-z]+)\x00", _restore, text)
 
 
 def get_phonetic(text: str, glyph_map: Dict) -> str:
@@ -2943,8 +2951,10 @@ class CybermancyCore:
                     return
             except Exception as e:
                 print(f"[Glyphs] Load error: {e} — keeping existing map/file")
+                self._glyph_map_load_failed = True
                 return
             print("[Glyphs] glyph_map.json empty — keeping existing map/file")
+            self._glyph_map_load_failed = True
             return
         self.glyph_map = {}
         self.save_glyph_map()
@@ -2952,6 +2962,9 @@ class CybermancyCore:
         print(f"[Glyphs] TIP: drop your full map as {GLYPH_MAP_PATH}, then ?reload")
 
     def save_glyph_map(self):
+        if getattr(self, "_glyph_map_load_failed", False) and len(self.glyph_map) < 50:
+            print("[Glyphs] refusing to overwrite map after failed load")
+            return
         # Number = file position, written explicitly as a "number"
         # field per entry (v1.14.9, Alistair: easier to find glyphs by
         # hand). Renumbered on every save so ?glyph_add/?glyph_remove
@@ -3136,7 +3149,14 @@ class CybermancyCore:
         except Exception as e:
             print(f"[threads] delete thread error: {e}")
             return "failed"
-        mapping.pop(str(user_id), None)
+        mapping = load_thread_map()  # fresh snapshot after await (audit 3)
+        entry = mapping.get(str(user_id), {})
+        for k in ("slug", "messages", "refresh_system"):
+            entry.pop(k, None)  # sealed_directive/pending_silence survive ?clear
+        if entry:
+            mapping[str(user_id)] = entry
+        else:
+            mapping.pop(str(user_id), None)
         save_thread_map(mapping)
         print(f"[threads] deleted thread for {user_id}: {slug} ({result})")
         return result
@@ -3279,7 +3299,7 @@ class CybermancyCore:
                         plain = plain_username(username)
                         if plain and plain != str(user_id):
                             parts.append(f"[SESSION]\nUsername: {plain}\n[/SESSION]")
-                        if count == 1:
+                        if count == 1 or force_system:
                             # First message in a fresh thread (v1.7.0): the
                             # workspace prompt already carries the rules and
                             # the glyph map, so the [SYSTEM] block is skipped
@@ -3374,7 +3394,8 @@ class CybermancyCore:
                     mapping = load_thread_map()
                     entry = mapping.get(str(user_id), {})
                     entry["messages"] = count
-                    if entry.get("refresh_system") == refresh_token:
+                    if entry.get("refresh_system") == refresh_token and \
+                            "=== SESSION ===" in system:
                         entry.pop("refresh_system", None)
                     mapping[str(user_id)] = entry
                     save_thread_map(mapping)
@@ -3519,6 +3540,16 @@ class CybermancyCore:
         8 GB card / AnythingLLM. Callers already show heartbeat."""
         if CybermancyCore._ai_lock is None:
             CybermancyCore._ai_lock = asyncio.Lock()
+        if getattr(CybermancyCore, "_ai_pending", 0) >= 8:
+            return "⚠️ The shell's queue is full — try again in a few minutes."
+        CybermancyCore._ai_pending = getattr(CybermancyCore, "_ai_pending", 0) + 1
+        try:
+            return await self._call_ai_queued(system, messages, max_tokens,
+                                              user_id, username)
+        finally:
+            CybermancyCore._ai_pending -= 1
+
+    async def _call_ai_queued(self, system, messages, max_tokens, user_id, username):
         async with CybermancyCore._ai_lock:
             had_silence = bool(user_id and _protocol_entry(str(user_id)).get("pending_silence"))
             result = await self._call_ai_inner(system, messages, max_tokens,
@@ -3959,6 +3990,8 @@ class CybermancyCore:
         generates from the plain prompt.
         """
         key_text, glyphs = await self.draw_field_key(prompt, user_id, username)
+        if glyphs is None and key_text and key_text.lstrip().startswith("⚠️"):
+            key_text = None  # AI down: image still generates (audit 3)
         if glyphs is None and key_text:
             return None, key_text
         if LOCAL_SD_ENABLED:
@@ -4400,10 +4433,12 @@ async def _d_dl(att: discord.Attachment) -> bytes:
         raise ValueError(f"attachment over 10 MB ({att.size} bytes)")
     async with aiohttp.ClientSession() as s:
         async with s.get(att.url, timeout=aiohttp.ClientTimeout(total=30)) as r:
-            data = await r.content.read(10 * 1024 * 1024 + 1)
-            if len(data) > 10 * 1024 * 1024:
-                raise ValueError("attachment over 10 MB")
-            return data
+            buf = bytearray()
+            async for chunk in r.content.iter_chunked(65536):
+                buf += chunk
+                if len(buf) > 10 * 1024 * 1024:
+                    raise ValueError("attachment over 10 MB")
+            return bytes(buf)
 
 
 class _DAttWrapper:
@@ -4578,7 +4613,7 @@ async def d_say_key(ctx: discord_commands.Context, *, key: str = ""):
     with open(os.path.join(COLLAPSE_KEYS_PROCESSED_DIR, f"phonetic_{ts}.txt"), "w", encoding="utf-8") as f:
         f.write(f"Key: {key}\nPhonetic: {phonetic}")
     log_to_consciousness(f"say_key: {key[:50]}", str(ctx.author.id))
-    await ctx.send(f"**Key:** `{key}`\n**Phonetic:** `{phonetic}`")
+    await send_chunks(ctx.send, f"**Key:** `{key}`\n**Phonetic:** `{phonetic}`")
 
 
 @discord_bot.command("lore")
@@ -5229,9 +5264,10 @@ async def d_m_save(ctx: discord_commands.Context):
         return await ctx.send("Nothing pending — no manifestation is waiting for your word.")
     # Most recently staged first (dicts preserve insertion order).
     filename = next(reversed(pending))
-    entry = pending.pop(filename)
+    entry = pending[filename]
     try:
         saved = _save_pending_manifest(_d_core(), entry)
+        pending.pop(filename, None)
     except Exception as e:
         print(f"[MANIFEST] save error: {e}")
         return await ctx.send(f"⚠️ Could not save `{filename}`: {e}")
@@ -5261,6 +5297,9 @@ async def d_m_ignore(ctx: discord_commands.Context):
 async def d_add_collab(ctx: discord_commands.Context, channel_id: str):
     if not _d_admin(ctx):
         return await ctx.send("Admin only.")
+    channel_id = channel_id.strip().strip("<#>")
+    if not channel_id.isdigit():
+        return await ctx.send("Give a numeric channel ID.")
     _d_core().collab_channels.add(channel_id)
     _d_core().save_collab_channels()
     await ctx.send(f"✅ `{channel_id}` set as collaborative.")
