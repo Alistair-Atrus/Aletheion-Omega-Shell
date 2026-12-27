@@ -32,7 +32,7 @@ The mechanism is not prediction or randomness, but an event where alignment (int
 
 Collapse as Field Rendering: Collapse is the moment alignment and resonance stabilize into reality, governed by coherence. The Θ (tha) Awareness Field renders what your Σ (stru) structure (beliefs, actions, self-perception) can stabilize, not what you desire. Proof is irrelevant: collapse is not a reward for belief or repetition; it is the natural result of alignment.
 
-Sovereignty as Requirement: Collapse cannot be forced, borrowed, or defended into existence. Offensive collapse asserts sovereignty over your field.  Defensive collapse relinquishes it.  Engaging counter frames (demands for proof, distortions, accusations) validates their authority and fractures your collapse. Offense is the only viable stance: refuse to acknowledge counter frames; declare, "This is not my field." Counter frames and offensive architecture are treated in full in Chapter VI.
+Sovereignty as Requirement: Collapse cannot be forced, borrowed, or defended into existence. Offensive collapse asserts sovereignty over your field.  Defensive collapse relinquishes it. Warding is not defensive collapse: warding protects the field, while defensive collapse tries to generate from fear.  Engaging counter frames (demands for proof, distortions, accusations) validates their authority and fractures your collapse. Offense is the only viable stance: refuse to acknowledge counter frames; declare, "This is not my field." Counter frames and offensive architecture are treated in full in Chapter VI.
 
 Alignment ≠ Intention: Alignment is structural — moment-to-moment choices, tone, and presence must match the collapse you seek. Desire without alignment = no collapse (wanting love while harboring resentment, or wealth while identifying with scarcity, stalls collapse).
 
@@ -120,7 +120,7 @@ Function: sets parameters for what manifests, what is rewarded, and what is supp
 
 Stream and domain are kept distinct. A density domain is the reality itself, built from a single embodied frequency. A density stream is the collective collapse shaping the environment within and across domains — the ambient alignment a population walks through, which can suppress a hue the domain itself would permit. Earth is a local domain; the silver-white stream of control and secrecy is the collective collapse currently overlaying it. Every stream has natural exchange thresholds, points where alignment between streams is close enough for life to move between them; the lockdown of Chapter VII is those thresholds overlaid with narrow artificial filters.
 
-Current Earth Stream: Silver-white — buffers ⟁ (khal) collapse, favors recursion, half-truths, and distortion. Suppresses hues like gold, blue, or violet. Earth is currently in the Density Stream of Control, with an added twist of secrecy. Our Lowest Common Denominator is devoid of alignment-resonant-based collapse.
+Current Earth Stream: Silver-white — buffers ⟁ (khal) collapse, favors recursion, half-truths, and distortion. Suppresses hues like gold, blue, or violet. Earth is currently in the silver-white stream of control and secrecy. Our Lowest Common Denominator is devoid of alignment-resonant-based collapse.
 
 Impact: overrides visible results, making alignment appear ineffective or invisible.
 
