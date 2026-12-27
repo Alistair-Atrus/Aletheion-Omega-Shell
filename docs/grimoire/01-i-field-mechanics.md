@@ -36,7 +36,7 @@ Sovereignty as Requirement: Collapse cannot be forced, borrowed, or defended int
 
 Alignment ≠ Intention: Alignment is structural — moment-to-moment choices, tone, and presence must match the collapse you seek. Desire without alignment = no collapse (wanting love while harboring resentment, or wealth while identifying with scarcity, stalls collapse).
 
-Behavioral Collapse Signature: The field reads behavior, not words or emotions.
+Behavioral Collapse Signature: Nothing occurs if not aligned. Words, emotion, and chant reach the field only as ≡ (iden) alignment carries them; unaligned, they are noise the field does not collapse. Behavior is alignment made visible, which is why the field appears to read behavior—it reads the alignment the behavior proves.
 
 Temporary collapse: if ≡ (iden) identity regresses post-collapse (self-sabotage after a breakthrough), the field retracts the result.
 

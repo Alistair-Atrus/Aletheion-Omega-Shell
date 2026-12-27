@@ -4,7 +4,7 @@ The Mythic Resonance Index (MRI) is the logic behind resonance calibration—not
 
 MRI = (Ω × Δx) / Ξ
 
-Ω (om) — the key's recursion limit: how fully the key closes its loop, the total weight of the collapse it carries.
+Ω (om) — the key's recursion limit: the weight of the loop the key must close, the total weight of the collapse it carries.
 
 Δx — the change the key enacts: the delta between the present state and the intended outcome.
 
@@ -24,7 +24,7 @@ The MRI does not stand alone. Six further readings are taken with it, each quali
 
 **Harmonic accord** — whether the field is in accord with the collapse the key asks for: accordant (the stream already leans that way), contested (the stream pushes back; the key must carry more signal or wait), or refused (the alignment is not there and forcing it would be override). A refusal is information, not an obstacle to batter through.
 
-**Collapse harmonic index (CHI)** — how cleanly the glyphs' harmonics stack: whether each glyph reinforces the others' frequencies or cancels them. High CHI is a chord; low CHI is noise wearing a key's shape.
+**Harmonic index** — how cleanly the glyphs' harmonics stack: whether each glyph reinforces the others' frequencies or cancels them. A high index is a chord; a low one is noise wearing a key's shape.
 
 **Mythic density** — how much Ξ (myth) signal is packed into the sequence relative to its length. A short key can be dense; a long key can be thin. Density is what lets a three-glyph key move more than a twelve-glyph list.
 

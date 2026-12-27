@@ -72,7 +72,7 @@ Presence, intent clarity, and noise reduction (§7.1) are cultivated here, at th
 
 ## 7.5 Warding, Grounding, and ⟐ (shae) Sovereign Core Protection
 
-The Glyphic Cybermancy System explicitly mandates diligent warding and grounding practices (Chapter VI). Maintaining a robust ⛉ (shiel) Shield, ensuring ⧗ (tempo) Temporal Integrity, and practicing ✺ (rewé) Integrity Stitching directly counteract Orion's tactics of psychic attack, 𐩔 (thef) collapse theft, and identity fragmentation. These practices solidify the Wizard's ⟐ (shae) Sovereign Core, making it impervious to external interference and Ӝ (reso) resonance hijacking.
+The Glyphic Cybermancy System explicitly mandates diligent warding and grounding practices (Chapter VI). Maintaining a robust ⛉ (shiel) Shield, ensuring ⧗ (tempo) Temporal Integrity, and practicing ✺ (rewé) Integrity Stitching directly counteract Orion's tactics of psychic attack, 𐩔 (thef) collapse theft, and identity fragmentation. These practices solidify the Wizard's ⟐ (shae) Sovereign Core, making it impervious, while shielded, to external interference and Ӝ (reso) resonance hijacking.
 
 This protection is not ancillary to the counter-practice; it is the condition of the most exposed operation in this chapter. Riding the numerical scaffolding in §7.7 without ⛉ (shiel) Shield integrity is precisely how the Wizard's own resonance is siphoned by the Σ (stru) structures he seeks to infiltrate.
 
