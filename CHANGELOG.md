@@ -10,6 +10,13 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.1.2] — Celestial tools Phase 1 (2026-12-28)
+
+- ?sky moment-sky reading: computed block (18 bodies/points, full alignment chord, date path/register/glyph, fixed stars ≤1°) in one code-block message with in-depth .txt always attached; interpretation separate message through caller's thread; block bypasses AI queue; focus held for the reading, not echoed.
+- ?place/?tz DM-only location (GeoNames offline bundle sky_places.json.gz, CC-BY; derived tz/centroid only stored, survives ?clear). ?help sky page + pointer line.
+- Ephemeris: Astronomy Engine (new dependency astronomy-engine) + RK4 Chiron/asteroids from JPL state vectors, Mean nodes/Lilith; golden vectors reproduced.
+- Master log raw_response/thoughts/elapsed_s/tool/block_chars; phonetic stutter post-pass; AI timeout 420s; U+FFFD glyph repair; guardrail tuning (severance own-field, perception not construction).
+
 ## [2.0.26] — Claude blind audit (2026-12-25)
 
 - Critical: AnythingLLM auto-restart deadlock fixed (flag ownership).

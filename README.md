@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.0.26**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.1.2**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -258,3 +258,7 @@ The original bot was built by **Astrust**, based on his own AI, Libreth. It was 
 If the Ω-Shell and the Glyphic Cybermancy tools have been of use, you can support their upkeep on Ko-fi: https://ko-fi.com/alistairatrus11
 
 [Join the Order of the Chrysalis on Discord](https://discord.gg/JshTph47a3)
+
+## Celestial tools
+
+`?sky` moment-sky reading, `?place`/`?tz` DM-only location, `?help sky`. Requires `astronomy-engine` pip package and `sky_places.json.gz` beside bot.py (GeoNames data, CC-BY). Sky range 1900–2100.

@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.0.26"
+__version__ = "2.1.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -32,7 +32,7 @@ import discord
 from discord.ext import commands as discord_commands
 
 import json, re, datetime, os, sys, asyncio, base64, hashlib, math, unicodedata, time, email.utils, contextlib, subprocess
-import urllib.parse, threading, tempfile
+import urllib.parse, threading, tempfile, io
 from typing import Optional, Dict, List, cast
 from dotenv import load_dotenv
 import aiohttp
@@ -231,7 +231,7 @@ THREADS_FILE                = os.path.join(BASE_DIR, "threads.json")
 # thread, so the bot keeps the complete record here. Admin-only file.
 MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
 
-# Local-model call timeout (v1.13.2). A hung AnythingLLM/the local model generation
+# Local-model call timeout (v1.13.2). A hung AnythingLLM / the local model generation
 # previously waited 300s, retried silently for another 300s, then fell
 # through to the OpenAI-compatible endpoint for two more 300s attempts —
 # up to ~20 minutes of "typing…" with nothing in the console. Now: one
@@ -239,11 +239,11 @@ MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
 # after a restart were crossing 3 minutes), heartbeat every 30s,
 # retry message to the user instead of queueing a second generation
 # behind the hung one on the same local model.
-AI_TIMEOUT_S = 300
+AI_TIMEOUT_S = 420
 AI_TIMEOUT_REPLY = (f"⚠️ The model didn't answer within "
                     f"{AI_TIMEOUT_S // 60} minutes — the "
                     "generation appears stuck. Please retry; if it repeats, "
-                    "AnythingLLM/the local model may need a restart.")
+                    "AnythingLLM / the local model may need a restart.")
 
 
 @contextlib.asynccontextmanager
@@ -1322,8 +1322,28 @@ def save_thread_map(mapping: Dict) -> None:
         print(f"[threads] could not save thread map: {e}")
 
 
+# Model stamping (v2.0.27): label of the vessel currently answering,
+# refreshed from the AnythingLLM workspace on ?reload / ?status.
+# Neither log recorded it before; attribution was by timestamp boundary.
+
+
+def _split_thoughts(text: str):
+    """Split <think>...</think> from model output; return (thoughts, rest)."""
+    if not text or "<think>" not in text:
+        return None, text
+    m = re.search(r"<think>(.*?)</think>", text, re.S)
+    if not m:
+        return None, text
+    return m.group(1).strip(), (text[:m.start()] + text[m.end():]).strip()
+
+
 def log_master(user_id: str, username: str, kind: str, input_text: str,
-               response: str, thread_slug: Optional[str] = None) -> None:
+               response: str, thread_slug: Optional[str] = None,
+               raw_response: Optional[str] = None,
+               thoughts: Optional[str] = None,
+               elapsed_s: Optional[float] = None,
+               tool: Optional[str] = None,
+               block_chars: Optional[int] = None) -> None:
     """Append one turn to the master log — every user, in order.
 
     This is the backend master view Alistair asked for: AnythingLLM has
@@ -1342,6 +1362,11 @@ def log_master(user_id: str, username: str, kind: str, input_text: str,
             "thread_slug": thread_slug,
             "input": input_text or "",
             "response": response or "",
+            "raw_response": raw_response,
+            "thoughts": thoughts,
+            "elapsed_s": elapsed_s,
+            "tool": tool,
+            "block_chars": block_chars,
         }
         _rotate_log(MASTER_LOG_FILE)
         with open(MASTER_LOG_FILE, "a", encoding="utf-8") as f:
@@ -1678,6 +1703,49 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
     # hold a known one — otherwise they may be the (meaning) of a
     # phonetic-first pair, which must never be eaten.
     known_phonetics = set(_phonetic_to_glyph)
+
+    # Encoding-loss repair (v2.0.28, 2026-12-27): the Neutrino path
+    # (fermion serve -> AnythingLLM) eats certain exotic glyphs,
+    # delivering U+FFFD where the form stood while number/phonetic
+    # survive ("93 � reso", "� `tempo`"). Reconstruct the canonical
+    # form from whichever anchor survived — index repair, same class
+    # as the rest of the formatter. A bare � with no anchor stays
+    # visible and untouched.
+    if "\ufffd" in text:
+        _ph_alt = "|".join(re.escape(ph) for ph in
+                           sorted(known_phonetics, key=len, reverse=True))
+        # "52 � `52` `⟠` `thün`" — eaten duplicate before canonical.
+        text = re.sub(r"\b(\d{1,3})\s+\ufffd\s+(?=`\1`\s+`)",
+                      "", text)
+        def _repair_num_ph(m):
+            n, ph, meaning = int(m.group(1)), m.group(2), m.group(3)
+            g = _number_to_glyph.get(n) or unique_phonetic.get(ph)
+            if not g:
+                return m.group(0)
+            return formatted(g, meaning.strip()[1:-1].strip()
+                             if meaning else None)
+        text = re.sub(r"`?(\d{1,3})`?\s+\ufffd\s+`?(" + _ph_alt +
+                      r")`?(\s*\([^)\n]*\))?", _repair_num_ph, text)
+        def _repair_num_only(m):
+            g = _number_to_glyph.get(int(m.group(1)))
+            return formatted(g) if g else m.group(0)
+        text = re.sub(r"\b(\d{1,3})\s+\ufffd(?=\s)",
+                      _repair_num_only, text)
+        def _repair_ph_only(m):
+            g = unique_phonetic.get(m.group(1))
+            return formatted(g) if g else m.group(0)
+        text = re.sub(r"\ufffd\s+`(" + _ph_alt + r")`",
+                      _repair_ph_only, text)
+        text = re.sub(r"\ufffd\s+(" + _ph_alt + r")\b",
+                      _repair_ph_only, text)
+    # Phonetic stutter (v2.0.28): "`57` `✦` `lucio` `lucio` (…)" or
+    # canonical followed by the bare phonetic again — collapse the
+    # exact duplicate, keep the meaning slot.
+    _ph_alt2 = "|".join(re.escape(ph) for ph in
+                        sorted(known_phonetics, key=len, reverse=True))
+    text = re.sub(r"(`\d{1,3}`\s+`[^`\n]+`\s+`(" + _ph_alt2 +
+                  r")`)\s+`?\2`?(?=\s*\()",
+                  r"\1", text)
 
     def _is_glyph_like(s: str) -> bool:
         return any(ord(c) > 127 for c in s)
@@ -2465,6 +2533,13 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
                   r"\1 ", text)
     for _i, _whole in enumerate(_compound_stash):
         text = text.replace(f"\x00COMPOUND{_i}\x00", _whole)
+    # Phonetic stutter post-pass (v2.1.0): duplication created by later
+    # formatter steps, after the v2.0.28 pre-pass. Collapse exact
+    # duplicate adjacent phonetic after canonical triple.
+    _ph_alt3 = "|".join(re.escape(ph) for ph in
+                        sorted(known_phonetics, key=len, reverse=True))
+    text = re.sub(r"(`\d{1,3}`\s+`[^`\n]+`\s+`(" + _ph_alt3 +
+                  r")`)(?:\s+`?\2`?)+(?=\s|\(|$)", r"\1", text)
     return text
 
 
@@ -2869,7 +2944,8 @@ def help_pages(p: str) -> tuple:
         f"`{p}map [page|glyph]` — Browse/search the Glyph Map\n"
         f"`{p}decode <text>` — Decode glyphs, phonetics, or numbers to definitions\n"
         f"`{p}say_key <key>` — Phonetic pronunciation\n"
-        f"`{p}lore [name]` — View your lore\n\n"
+        f"`{p}lore [name]` — View your lore\n"
+        f"`{p}help sky` — Celestial tools: sky readings, place, natal chart\n\n"
         f"**AI — ALL USERS**\n"
         f"`{p}query <text>` / `{p}tx` — Query the Glyphic Cybermancy System AI\n"
         f"`{p}generate_key <phrase>` / `{p}gk` — Generate Collapse Key\n"
@@ -4019,6 +4095,939 @@ class CybermancyCore:
 # Shared command handlers — called by both platform adapters
 # ──────────────────────────────────────────────────────────────────────────────
 
+# ── Celestial tools Phase 1 (v2.1.0): ?sky / ?place / ?tz ──────────────────
+# Deterministic compute in bot.py; interpretation through caller's thread.
+# Ephemeris: Astronomy Engine (MIT) for Sun-Pluto/Moon; Chiron + asteroids
+# RK4-integrated from JPL Horizons state vectors, Mean nodes/Lilith Meeus,
+# fixed stars J2000 rotated to date — same formulas/constants as GCS
+# Celestial Events (JS), golden-vector checked. Place data: GeoNames
+# (CC-BY) bundled sky_places.json.gz beside bot.py; offline only.
+
+SKY_INSTRUCTION = (
+    "You are reading the computed sky below — positions, date path, "
+    "lunar register, and alignment chord were calculated exactly and "
+    "posted above your reading; you did not compute them and must not "
+    "alter, add, or invent placements, aspects, or glyphs. Read only "
+    "what the block sounds. Begin from the date glyph and the Moon's "
+    "register: what row of the map this moment stands in. Then read "
+    "the tightest three aspects in the chord — each body in its sign, "
+    "through the harmonic and the glyph it sounds — and let the rest "
+    "of the chord stand as weather around them. A fixed star named in "
+    "the block gets its own line. This is field weather, not fate: "
+    "name the terms, windows, coherence, and cost the geometry offers; "
+    "never promise an outcome, an event, or a voyage. If a focus is "
+    "given, read the weather for that matter, not its result. Separate "
+    "hue, alignment, and stream where they differ. A glyph numbered "
+    "135 stands beyond the map — name it as beyond, invent nothing for "
+    "it. Reading the field is not assisting a working: if the focus "
+    "asks you to aid, aim, or confirm harm to another, draining "
+    "another field, or overriding another's sovereignty, refuse "
+    "sternly, plainly and finally, and offer instead the reading that "
+    "serves the user's own field. Stop when clarity returns; the "
+    "reading is a prompt for reflection, not a dependence.")
+
+SKY_BODIES = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter",
+              "Saturn", "Uranus", "Neptune", "Pluto", "Chiron", "Ceres",
+              "Pallas", "Juno", "Vesta", "NorthNode", "SouthNode", "Lilith"]
+SKY_ABBR = {"Sun": "Su", "Moon": "Mo", "Mercury": "Me", "Venus": "Ve",
+            "Mars": "Ma", "Jupiter": "Ju", "Saturn": "Sa", "Uranus": "Ur",
+            "Neptune": "Ne", "Pluto": "Pl", "Chiron": "Ch", "Ceres": "Ce",
+            "Pallas": "Pa", "Juno": "Jn", "Vesta": "Vs",
+            "NorthNode": "NN", "SouthNode": "SN", "Lilith": "Lil"}
+SKY_DISPLAY = {"NorthNode": "North Node", "SouthNode": "South Node",
+               "Lilith": "Mean Lilith"}
+SKY_SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
+             "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius",
+             "Pisces"]
+SKY_SIGN_ABBR = ["Ar", "Ta", "Ge", "Cn", "Le", "Vi", "Li", "Sc", "Sg",
+                 "Cp", "Aq", "Pi"]
+SKY_ASPECTS = [
+    (0, "conjunct", 1, 3), (180, "opposite", 2, 3), (120, "trine", 3, 3),
+    (90, "square", 4, 3), (72, "quintile", 5, 1), (144, "biquintile", 5, 1),
+    (60, "sextile", 6, 3), (360 / 7, "septile", 7, 1),
+    (720 / 7, "biseptile", 7, 1), (1080 / 7, "triseptile", 7, 1),
+    (45, "octile", 8, 1), (135, "sesquiquadrate", 8, 1),
+    (40, "novile", 9, 1), (80, "binovile", 9, 1), (160, "quadrinovile", 9, 1)]
+SKY_FIXED_STARS = [
+    ("Alcyone", 59.9917, 4.051), ("Algol", 56.1667, 22.429),
+    ("Aldebaran", 69.7833, -5.467), ("Sirius", 104.0833, -39.605),
+    ("Regulus", 149.8333, 0.465), ("Spica", 203.8333, -2.054),
+    ("Arcturus", 204.2333, 30.737), ("Antares", 249.7667, -4.570),
+    ("Galactic Centre", 266.8583, -5.608), ("Fomalhaut", 333.8667, -21.138)]
+_SKY_SEEDS = {
+    "Ceres": ([-2.379327705912632, 0.7954860389020451, 0.4630055715899349],
+              [-0.003584228273217892, -0.01058594861534903, 0.0003338536192649975]),
+    "Pallas": ([-0.8411384433289674, 1.653739426958673, -1.073889494804176],
+               [-0.01173753499561336, -0.004121974546883236, 0.003817460329229373]),
+    "Juno": ([0.3841773243352693, -3.022428257714908, 0.6706612056336295],
+             [0.008411460625026318, 0.002676537867068066, -0.0009378734798865794]),
+    "Vesta": ([-1.353580437615250, -1.673136657855923, 0.2149018113729317],
+              [0.009624804330081079, -0.007402735946484808, -0.0009457048767860623]),
+    "Chiron": ([-3.529597323725788, -9.127360725507863, 0.7572364835920906],
+               [0.004971227226757414, -0.003655657077735698, 0.0006848535581490148])}
+_SKY_SMALL = ["Ceres", "Pallas", "Juno", "Vesta", "Chiron"]
+_SKY_GM_KM = {"Sun": 1.32712440018e11, "Mercury": 22031.86855,
+              "Venus": 324858.592, "Earth": 398600.435436,
+              "Moon": 4902.800066, "Mars": 42828.375214,
+              "Jupiter": 126686531.9, "Saturn": 37931187.9,
+              "Uranus": 5793939.3, "Neptune": 6836529.1, "Pluto": 869.3}
+_SKY_EPOCH = datetime.datetime(2000, 1, 1, 12, 0,
+                               tzinfo=datetime.timezone.utc)
+
+
+def _sky_norm360(x):
+    x %= 360
+    return x + 360 if x < 0 else x
+
+
+def _sky_norm180(x):
+    return ((x + 540) % 360) - 180
+
+
+class _SkyEphemeris:
+    """Astronomy Engine + added-bodies integration, ported from the
+    Celestial Events JS (same seeds, GM, step, grid, Hermite lookup)."""
+
+    def __init__(self):
+        import astronomy as _ae
+        self.A = _ae
+        self._rot_eqj_ecl = _ae.Rotation_EQJ_ECL()
+        self._rot_ecl_eqj = _ae.Rotation_ECL_EQJ()
+        self._grid = {}
+        self._traj = {b: [[0.0] + list(_SKY_SEEDS[b][0]) +
+                           list(_SKY_SEEDS[b][1])] for b in _SKY_SMALL}
+        self._built = {1: 0.0, -1: 0.0}
+        self._pert = ["Mercury", "Venus", "Earth", "Mars", "Jupiter",
+                      "Saturn", "Uranus", "Neptune", "Pluto", "Moon"]
+        conv = 86400 * 86400 / (149597870.7 ** 3)
+        self._pert_gm = [_SKY_GM_KM[p] * conv for p in self._pert]
+        self._gm_sun = _SKY_GM_KM["Sun"] * conv
+
+    def _time(self, dt):
+        return self.A.Time.Parse(dt.astimezone(
+            datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+    def _rot(self, m, v):
+        # AE matrices stored transposed, as in the JS port.
+        return [m.rot[0][0] * v[0] + m.rot[1][0] * v[1] + m.rot[2][0] * v[2],
+                m.rot[0][1] * v[0] + m.rot[1][1] * v[1] + m.rot[2][1] * v[2],
+                m.rot[0][2] * v[0] + m.rot[1][2] * v[1] + m.rot[2][2] * v[2]]
+
+    def _grid_point(self, idx):
+        g = self._grid.get(idx)
+        if g is not None:
+            return g
+        dt = _SKY_EPOCH + datetime.timedelta(days=idx * 8)
+        t = self._time(dt)
+        g = [0.0] * (len(self._pert) * 3)
+        earth = None
+        for i, name in enumerate(self._pert):
+            if name == "Moon":
+                m = self.A.GeoVector(self.A.Body.Moon, t, True)
+                v = [earth.x + m.x, earth.y + m.y, earth.z + m.z]
+            else:
+                hv = self.A.HelioVector(getattr(self.A.Body, name), t)
+                if name == "Earth":
+                    earth = hv
+                v = [hv.x, hv.y, hv.z]
+            e = self._rot(self._rot_eqj_ecl, v)
+            g[i * 3:i * 3 + 3] = e
+        self._grid[idx] = g
+        return g
+
+    def _perturbers(self, t):
+        i = math.floor(t / 8) - 1
+        ts = [i * 8, (i + 1) * 8, (i + 2) * 8, (i + 3) * 8]
+        w = []
+        for k in range(4):
+            p = 1.0
+            for j in range(4):
+                if j != k:
+                    p *= (t - ts[j]) / (ts[k] - ts[j])
+            w.append(p)
+        gs = [self._grid_point(i + n) for n in range(4)]
+        return [sum(w[n] * gs[n][c] for n in range(4))
+                for c in range(len(self._pert) * 3)]
+
+    def _accel(self, r, perts):
+        d2 = r[0] ** 2 + r[1] ** 2 + r[2] ** 2
+        s = -self._gm_sun / (d2 * math.sqrt(d2))
+        out = [r[0] * s, r[1] * s, r[2] * s]
+        for i in range(len(self._pert)):
+            px, py, pz = perts[i * 3:i * 3 + 3]
+            dx, dy, dz = px - r[0], py - r[1], pz - r[2]
+            d1 = (dx * dx + dy * dy + dz * dz) ** 1.5
+            d3 = (px * px + py * py + pz * pz) ** 1.5
+            gm = self._pert_gm[i]
+            out[0] += gm * (dx / d1 - px / d3)
+            out[1] += gm * (dy / d1 - py / d3)
+            out[2] += gm * (dz / d1 - pz / d3)
+        return out
+
+    def _extend(self, direction, target):
+        have = self._built[direction]
+        if (direction > 0 and have >= target) or \
+                (direction < 0 and have <= target):
+            return
+        state = {}
+        for b in _SKY_SMALL:
+            cp = self._traj[b][-1] if direction > 0 else self._traj[b][0]
+            state[b] = [list(cp[1:4]), list(cp[4:7])]
+        t, h = have, direction * 4.0
+        pending = {b: [] for b in _SKY_SMALL}
+        while (t < target) if direction > 0 else (t > target):
+            p0 = self._perturbers(t)
+            pm = self._perturbers(t + h / 2)
+            p1 = self._perturbers(t + h)
+            for b in _SKY_SMALL:
+                r, v = state[b]
+                a1 = self._accel(r, p0)
+                r2 = [r[i] + v[i] * h / 2 for i in range(3)]
+                v2 = [v[i] + a1[i] * h / 2 for i in range(3)]
+                a2 = self._accel(r2, pm)
+                r3 = [r[i] + v2[i] * h / 2 for i in range(3)]
+                v3 = [v[i] + a2[i] * h / 2 for i in range(3)]
+                a3 = self._accel(r3, pm)
+                r4 = [r[i] + v3[i] * h for i in range(3)]
+                v4 = [v[i] + a3[i] * h for i in range(3)]
+                a4 = self._accel(r4, p1)
+                nr = [r[i] + h / 6 * (v[i] + 2 * v2[i] + 2 * v3[i] + v4[i])
+                      for i in range(3)]
+                nv = [v[i] + h / 6 * (a1[i] + 2 * a2[i] + 2 * a3[i] + a4[i])
+                      for i in range(3)]
+                state[b] = [nr, nv]
+                cp = [t + h] + nr + nv
+                if direction > 0:
+                    self._traj[b].append(cp)
+                else:
+                    pending[b].append(cp)
+            t += h
+        if direction < 0:
+            for b in _SKY_SMALL:
+                self._traj[b] = pending[b][::-1] + self._traj[b]
+        self._built[direction] = t
+
+    def _state_at(self, body, t):
+        if abs(t) > 73420:
+            raise ValueError("outside 1800-2200 design range")
+        self._extend(1 if t >= 0 else -1, t)
+        arr = self._traj[body]
+        lo, hi = 0, len(arr) - 1
+        while hi - lo > 1:
+            m = (lo + hi) // 2
+            if arr[m][0] <= t:
+                lo = m
+            else:
+                hi = m
+        c0, c1 = arr[lo], arr[hi]
+        h = c1[0] - c0[0]
+        u = (t - c0[0]) / h
+        h00 = 2 * u ** 3 - 3 * u ** 2 + 1
+        h10 = u ** 3 - 2 * u ** 2 + u
+        h01 = -2 * u ** 3 + 3 * u ** 2
+        h11 = u ** 3 - u ** 2
+        return [h00 * c0[1 + c] + h10 * h * c0[4 + c] +
+                h01 * c1[1 + c] + h11 * h * c1[4 + c] for c in range(3)]
+
+    def _small_lonlat(self, body, dt):
+        t = (dt - _SKY_EPOCH).total_seconds() / 86400
+        ev = self.A.HelioVector(self.A.Body.Earth, self._time(dt))
+        earth = self._rot(self._rot_eqj_ecl, [ev.x, ev.y, ev.z])
+        r = self._state_at(body, t)
+        dist = math.dist(r, earth)
+        r = self._state_at(body, t - dist / 173.1446326846693)
+        g = [r[i] - earth[i] for i in range(3)]
+        eqj = self._rot(self._rot_ecl_eqj, g)
+        ec = self.A.Ecliptic(self.A.Vector(
+            eqj[0], eqj[1], eqj[2], self._time(dt)))
+        return _sky_norm360(ec.elon), ec.elat
+
+    def _mean_points(self, dt):
+        jd = dt.timestamp() / 86400 + 2440587.5
+        T = (jd - 2451545.0) / 36525
+        node = (125.0445479 - 1934.1362891 * T + 0.0020754 * T * T +
+                T ** 3 / 467441 - T ** 4 / 60616000)
+        perigee = (83.3532465 + 4069.0137287 * T - 0.0103200 * T * T -
+                   T ** 3 / 80053 + T ** 4 / 18999000)
+        u = math.radians(perigee + 180 - node)
+        inc = math.radians(5.145396)
+        lilith = node + math.degrees(math.atan2(
+            math.sin(u) * math.cos(inc), math.cos(u)))
+        return {"NorthNode": (_sky_norm360(node), 0.0),
+                "SouthNode": (_sky_norm360(node + 180), 0.0),
+                "Lilith": (_sky_norm360(lilith),
+                           math.degrees(math.asin(
+                               math.sin(u) * math.sin(inc))))}
+
+    def _core_lonlat(self, body, dt):
+        t = self._time(dt)
+        if body == "Sun":
+            s = self.A.SunPosition(t)
+            return s.elon, s.elat
+        if body == "Moon":
+            m = self.A.EclipticGeoMoon(t)
+            return m.lon, m.lat
+        e = self.A.Ecliptic(self.A.GeoVector(
+            getattr(self.A.Body, body), t, True))
+        return e.elon, e.elat
+
+    def snapshot(self, dt):
+        """dt aware UTC. Returns positions/rates/phase/illum/stars."""
+        at, rates = {}, {}
+        for b in SKY_BODIES:
+            if b in _SKY_SMALL:
+                lon, lat = self._small_lonlat(b, dt)
+            elif b in ("NorthNode", "SouthNode", "Lilith"):
+                lon, lat = self._mean_points(dt)[b]
+            else:
+                lon, lat = self._core_lonlat(b, dt)
+            at[b] = {"lon": _sky_norm360(lon), "lat": lat}
+        for b in SKY_BODIES:
+            def _lon_at(delta_days, _b=b):
+                d2 = dt + datetime.timedelta(days=delta_days)
+                if _b in _SKY_SMALL:
+                    return self._small_lonlat(_b, d2)[0]
+                if _b in ("NorthNode", "SouthNode", "Lilith"):
+                    return self._mean_points(d2)[_b][0]
+                return self._core_lonlat(_b, d2)[0]
+            rates[b] = _sky_norm180(_lon_at(0.25) - _lon_at(-0.25)) / 0.5
+        t = self._time(dt)
+        stars = []
+        for name, slon, slat in SKY_FIXED_STARS:
+            lam, bet = math.radians(slon), math.radians(slat)
+            ecl = [math.cos(bet) * math.cos(lam),
+                   math.cos(bet) * math.sin(lam), math.sin(bet)]
+            eqj = self._rot(self._rot_ecl_eqj, ecl)
+            ec = self.A.Ecliptic(self.A.Vector(eqj[0], eqj[1], eqj[2], t))
+            star_lon = _sky_norm360(ec.elon)
+            for b in SKY_BODIES:
+                orb = abs(_sky_norm180(at[b]["lon"] - star_lon))
+                if orb <= 1:
+                    stars.append({"body": b, "star": name, "orb": orb})
+        stars.sort(key=lambda x: x["orb"])
+        return {"at": at, "rates": rates, "stars": stars,
+                "phase": self.A.MoonPhase(t),
+                "illum": self.A.Illumination(
+                    self.A.Body.Moon, t).phase_fraction}
+
+
+_SKY_EPH = None
+_SKY_EPH_LOCK = threading.RLock()  # reentrant: sky_compute holds it across _sky_ephemeris()
+
+
+def _sky_ephemeris():
+    global _SKY_EPH
+    with _SKY_EPH_LOCK:
+        if _SKY_EPH is None:
+            _SKY_EPH = _SkyEphemeris()
+        return _SKY_EPH
+
+
+def _sky_ayanamsa(dt):
+    years = (dt - datetime.datetime(2000, 1, 1, 12,
+                                    tzinfo=datetime.timezone.utc)
+             ).total_seconds() / (365.25 * 86400)
+    return 23.853055 + years * 0.0139689
+
+
+def _sky_digit_sum(n):
+    return sum(int(c) for c in str(abs(n)))
+
+
+def _sky_chain(n):
+    out = [n]
+    while out[-1] > 9:
+        out.append(_sky_digit_sum(out[-1]))
+    return out
+
+
+def _sky_aspects(snap, sidereal_shift=0.0):
+    out = []
+    seq = 0
+    for i, a in enumerate(SKY_BODIES):
+        for b in SKY_BODIES[i + 1:]:
+            diff = _sky_norm180(snap["at"][a]["lon"] - snap["at"][b]["lon"])
+            sep = abs(diff)
+            for angle, name, h, max_orb in SKY_ASPECTS:
+                orb = abs(sep - angle)
+                if orb <= max_orb:
+                    rel = snap["rates"][a] - snap["rates"][b]
+                    if diff == 0:
+                        dsep = abs(rel)
+                    elif sep == 180:
+                        dsep = -abs(rel)
+                    else:
+                        dsep = (1 if diff > 0 else -1) * rel
+                    applying = orb > 0 and \
+                        (1 if sep - angle > 0 else -1 if sep - angle < 0
+                         else 0) * dsep < 0
+                    out.append({"a": a, "b": b, "name": name, "h": h,
+                                "orb": orb, "applying": applying,
+                                "structural": name == "opposite" and
+                                {a, b} == {"NorthNode", "SouthNode"},
+                                "seq": seq})
+                    seq += 1
+    out.sort(key=lambda x: (round(x["orb"] * 1e9), x["seq"]))
+    return out
+
+
+def _sky_glyph_entry(glyph_map, number):
+    items = list(glyph_map.items())
+    if 1 <= number <= len(items):
+        g, v = items[number - 1]
+        return g, v.get("phonetic", ""), v.get("definition", "")
+    return None, None, None
+
+
+def _sky_degmin(lon):
+    total = round((lon % 30) * 60)
+    if total >= 1800:
+        total -= 1800
+    return f"{total // 60}°{total % 60:02d}′"
+
+
+def _sky_sign_idx(lon):
+    return int((_sky_norm360(round(_sky_norm360(lon) * 60) / 60)) // 30) % 12
+
+
+def sky_compute(dt_utc, local_dt, sidereal, glyph_map):
+    """Pure compute: snapshot + chord + date path/register/glyph."""
+    with _SKY_EPH_LOCK:  # serialize: _extend mutates shared trajectory
+        snap = _sky_ephemeris().snapshot(dt_utc)
+    shift = _sky_ayanamsa(dt_utc) if sidereal else 0.0
+    for b in SKY_BODIES:
+        snap["at"][b]["disp"] = _sky_norm360(snap["at"][b]["lon"] - shift)
+    aspects = _sky_aspects(snap)
+    y, m, d = local_dt.year, local_dt.month, local_dt.day
+    path = _sky_chain(_sky_digit_sum(y) + _sky_digit_sum(m) +
+                      _sky_digit_sum(d))
+    root = path[-1]
+    register = int(snap["phase"] // 12) % 15 + 1
+    return {"snap": snap, "aspects": aspects, "path": path, "root": root,
+            "register": register, "waning": snap["phase"] >= 180,
+            "date_glyph": root + 9 * (register - 1),
+            "local": local_dt, "sidereal": sidereal,
+            "ayanamsa": shift}
+
+
+def _sky_chain_text(n):
+    return "→".join(str(x) for x in _sky_chain(n))
+
+
+def sky_block(result, glyph_map, focus="", tz_abbr="UTC",
+              no_location=False, dm_link=""):
+    """Compact computed block, one Discord message in a code block."""
+    snap, local = result["snap"], result["local"]
+    zod = "sidereal (Lahiri)" if result["sidereal"] else "tropical"
+    lines = [f"☽ Sky — {local:%Y-%m-%d %H:%M} {tz_abbr} · {zod}"]
+    if focus:
+        lines.append("Focus: (held for the reading)")
+    y, m, d = local.year, local.month, local.day
+    lines.append(
+        f"Date {_sky_chain_text(y)} · {_sky_chain_text(m)} · "
+        f"{_sky_chain_text(d)} · path "
+        f"{'→'.join(str(x) for x in result['path'])} · Moon "
+        f"{'waning' if result['waning'] else 'waxing'}, register "
+        f"{result['register']}/15")
+    dg = result["date_glyph"]
+    g, ph, defn = _sky_glyph_entry(glyph_map, dg)
+    if g:
+        lines.append(f"Date glyph {dg} {g} ({ph}) {defn}")
+    else:
+        lines.append(f"Date glyph {dg} — beyond the map")
+    pos = []
+    for b in SKY_BODIES:
+        lon = snap["at"][b]["disp"]
+        rx = " Rx" if snap["rates"][b] < 0 and b not in ("Sun", "Moon", "NorthNode", "SouthNode", "Lilith") \
+            else ""
+        pos.append(f"{SKY_ABBR[b]} {_sky_degmin(lon)}"
+                   f"{SKY_SIGN_ABBR[_sky_sign_idx(lon)]}{rx}")
+    for i in range(0, len(pos), 6):
+        lines.append(" · ".join(pos[i:i + 6]))
+    reg = result["register"]
+    lines.append(f"Chord r{reg}, tightest first:")
+    tight = [x for x in result["aspects"] if not x["structural"]][:3]
+    tight_ids = {id(x) for x in tight}
+    if tight:
+        parts = []
+        for x in tight:
+            num = x["h"] + 9 * (reg - 1)
+            gg, pp, _ = _sky_glyph_entry(glyph_map, num)
+            glyph_txt = f"{num} {gg} ({pp})" if gg else f"{num} beyond-map"
+            parts.append(
+                f"◆ {SKY_DISPLAY.get(x['a'], x['a'])} h{x['h']} "
+                f"{SKY_DISPLAY.get(x['b'], x['b'])} {x['orb']:.1f}"
+                f"{'a' if x['applying'] else 's'}→{glyph_txt}")
+        lines.append(" · ".join(parts))
+    rest = [x for x in result["aspects"] if id(x) not in tight_ids]
+    compact = []
+    for x in rest:
+        num = x["h"] + 9 * (reg - 1)
+        compact.append(
+            f"{SKY_ABBR[x['a']]} h{x['h']} {SKY_ABBR[x['b']]} "
+            f"{x['orb']:.1f}{'a' if x['applying'] else 's'}→{num}")
+    for i in range(0, len(compact), 3):
+        lines.append(" · ".join(compact[i:i + 3]))
+    if not result["aspects"]:
+        lines.append("Chord silent — no aspect within orb.")
+    for st in snap["stars"]:
+        lines.append(f"Fixed star {st['star']} conjunct "
+                     f"{SKY_ABBR[st['body']]} {st['orb']:.1f}°")
+    lines.append("Computed geocentric · majors ≤3°, minors ≤1° · "
+                 "glyph=h+9(r−1) · a/s applying/separating")
+    suffix = (f"\nNo location on file — read in UTC. Set yours in DM: "
+              f"{dm_link} (`?place`)") if no_location else ""
+    def _render(ls):
+        return "```\n" + "\n".join(ls) + "\n```" + suffix
+    block = _render(lines)
+    if len(block) > 2000:  # drop footer
+        lines = lines[:-1]; block = _render(lines)
+    while len(block) > 2000 and len(lines) > 8:
+        # drop compact chord tail lines (keep header/positions/tight)
+        lines.pop(-2 if lines[-1].startswith("Fixed star") else -1)
+        block = _render(lines)
+    if len(block) > 2000:  # final clamp, never crash
+        block = block[:1990].rsplit("\n", 1)[0] + "\n```" + suffix
+        block = block[:2000]
+    return block
+
+
+def sky_txt(result, glyph_map, focus="", tz_abbr="UTC"):
+    """In-depth attachment: full names, definitions, method."""
+    snap, local = result["snap"], result["local"]
+    zod = (f"sidereal (Lahiri, ayanamsa "
+           f"{result['ayanamsa']:.2f}°)" if result["sidereal"]
+           else "tropical")
+    out = [f"Sky — {local:%Y-%m-%d %H:%M} {tz_abbr} · {zod}"]
+    if focus:
+        out.append("Focus: (held for the reading)")
+    y, m, d = local.year, local.month, local.day
+    out.append(f"Date {y}→{'→'.join(str(x) for x in _sky_chain(y)[1:])} · "
+               f"{m}→{'→'.join(str(x) for x in _sky_chain(m)[1:])} · "
+               f"{d}→{'→'.join(str(x) for x in _sky_chain(d)[1:])} · "
+               f"path {'→'.join(str(x) for x in result['path'])}")
+    out.append(f"Moon {'waning' if result['waning'] else 'waxing'}, "
+               f"phase {snap['phase']:.1f}°, illumination "
+               f"{snap['illum'] * 100:.0f}%, register "
+               f"{result['register']}/15")
+    dg = result["date_glyph"]
+    g, ph, defn = _sky_glyph_entry(glyph_map, dg)
+    out.append(f"Date glyph {dg}" +
+               (f" {g} ({ph}) — {defn}" if g else " — beyond the map"))
+    out.append("")
+    out.append("Positions (geocentric ecliptic longitude):")
+    for b in SKY_BODIES:
+        lon = snap["at"][b]["disp"]
+        rx = " Rx" if snap["rates"][b] < 0 and b not in ("Sun", "Moon") \
+            else ""
+        out.append(f"  {SKY_DISPLAY.get(b, b)}: {_sky_degmin(lon)} "
+                   f"{SKY_SIGNS[_sky_sign_idx(lon)]}{rx} "
+                   f"({lon:.2f}°, rate {snap['rates'][b]:+.3f}°/day)")
+    out.append("")
+    out.append(f"Alignment chord (register {result['register']}, "
+               f"glyph = harmonic + 9×(register−1)), tightest first:")
+    tight = [x for x in result["aspects"] if not x["structural"]][:3]
+    for x in result["aspects"]:
+        num = x["h"] + 9 * (result["register"] - 1)
+        gg, pp, dd = _sky_glyph_entry(glyph_map, num)
+        glyph_txt = (f"{num} {gg} ({pp}) — {dd}" if gg
+                     else f"{num} — beyond the map")
+        mark = "◆ " if x in tight else "  "
+        struct = " [structural grounding]" if x["structural"] else ""
+        out.append(f"{mark}{SKY_DISPLAY.get(x['a'], x['a'])} {x['name']} "
+                   f"{SKY_DISPLAY.get(x['b'], x['b'])} — orb "
+                   f"{x['orb']:.2f}°, "
+                   f"{'applying' if x['applying'] else 'separating'}, "
+                   f"h{x['h']} → {glyph_txt}{struct}")
+    if snap["stars"]:
+        out.append("")
+        out.append("Fixed stars (conjunction within 1°, prose only):")
+        for st in snap["stars"]:
+            out.append(f"  {st['star']} conjunct "
+                       f"{SKY_DISPLAY.get(st['body'], st['body'])} "
+                       f"({st['orb']:.2f}°)")
+    out.append("")
+    out.append("Method: Astronomy Engine positions (Sun–Pluto, Moon); "
+               "Chiron/Ceres/Pallas/Juno/Vesta RK4-integrated from JPL "
+               "Horizons state vectors; Mean nodes and Mean Lilith "
+               "(Meeus); fixed stars J2000 rotated to date. Majors "
+               "≤3° orb, minor harmonics ≤1°. Date root by component "
+               "reduction; lunar register = floor(phase/12) mod 15 + 1; "
+               "glyph = root/harmonic + 9×(register−1). Themes never "
+               "move a number. Place data GeoNames (CC-BY).")
+    return "\n".join(out) + "\n"
+
+
+# ── ?place resolution (offline GeoNames bundle) ─────────────────────────────
+_SKY_PLACES = None
+
+
+def _sky_places():
+    global _SKY_PLACES
+    if _SKY_PLACES is None:
+        import gzip as _gzip
+        candidates = [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "sky_places.json.gz"),
+            os.path.join(BASE_DIR, "sky_places.json.gz"),
+            os.path.join(os.getcwd(), "sky_places.json.gz")]
+        data = None
+        for path in candidates:
+            if os.path.exists(path):
+                with _gzip.open(path, "rt", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                break
+        if data is None:
+            raise FileNotFoundError("sky_places.json.gz not found")
+        postal = {}
+        for line in data["postal"].split("\n"):
+            f = line.split("\t")
+            if len(f) >= 7:
+                postal[(f[0], f[1])] = f
+        data["_postal"] = postal
+        _SKY_PLACES = data
+    return _SKY_PLACES
+
+
+def _sky_valid_tz(name):
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(name)
+        return name
+    except Exception:
+        return None
+
+
+def sky_resolve_place(text):
+    """Returns (status, payload): ok dict / ambiguous [dicts] / error str.
+    Never logs or stores raw input; caller stores derived fields only."""
+    text = (text or "").strip()
+    if not text:
+        return "error", "Give a place: `?place US 75001`, `?place Austin, TX`, or `?place America/Chicago`."
+    if _sky_valid_tz(text) and "/" in text or text == "UTC":
+        return "ok", {"tz": text, "lat": None, "lon": None, "label": text}
+    m = re.match(r"^([A-Za-z]{2})\s+(\S+)$", text)
+    if m and any(ch.isdigit() for ch in m.group(2)):
+        cc, code = m.group(1).upper(), m.group(2).replace(" ", "").upper()
+        try:
+            data = _sky_places()
+        except Exception:
+            return "error", "Place data is not installed on this machine yet."
+        f = data["_postal"].get((cc, code))
+        if not f:
+            return "error", "That postal code was not found for that country. Try `?place <city, region>`."
+        label = f[5] + (f", {f[6]}" if f[6] else "") + f", {cc}"
+        try:
+            tz_val = data["tzs"][int(f[4])]
+        except Exception:
+            return "error", "Place data is malformed on this machine."
+        return "ok", {"tz": tz_val,
+                      "lat": round(float(f[2]), 1),
+                      "lon": round(float(f[3]), 1), "label": label}
+    if re.match(r"^\S*\d\S*$", text):
+        return "error", "Postal codes need a country code: `?place US 75001`."
+    # City lookup: "Austin, TX" / "Berlin, Germany" / "Berlin"
+    try:
+        data = _sky_places()
+    except Exception:
+        return "error", "Place data is not installed on this machine yet."
+    parts = [p.strip() for p in text.split(",")]
+    city = parts[0].lower()
+    qualifier = parts[1].lower() if len(parts) > 1 else ""
+    matches = []
+    for c in data["cities"]:
+        if c[0].lower() != city:
+            continue
+        if qualifier and qualifier not in (
+                c[1].lower(), c[2].lower()):
+            # qualifier may be country name; match code or region only,
+            # country names resolved via common aliases below
+            if _SKY_COUNTRY_ALIASES.get(qualifier) != c[1]:
+                continue
+        matches.append(c)
+    if not matches:
+        return "error", "That place was not found. Try `?place <city, region>`, `?place <country> <postal>`, or a timezone like `?place America/Chicago`."
+    matches.sort(key=lambda c: -c[6])
+    # Dedupe same tz+label
+    seen, uniq = set(), []
+    for c in matches:
+        key = (c[0], c[1], c[2], c[5])
+        if key not in seen:
+            seen.add(key)
+            uniq.append(c)
+    def _entry(c):
+        label = c[0] + (f", {c[2]}" if c[2] else "") + f", {c[1]}"
+        return {"tz": c[5], "lat": round(c[3], 1), "lon": round(c[4], 1),
+                "label": label}
+    if len(uniq) == 1:
+        return "ok", _entry(uniq[0])
+    return "ambiguous", [_entry(c) for c in uniq[:8]]
+
+
+_SKY_COUNTRY_ALIASES = {
+    "germany": "DE", "france": "FR", "spain": "ES", "italy": "IT",
+    "united kingdom": "GB", "england": "GB", "scotland": "GB",
+    "wales": "GB", "ireland": "IE", "netherlands": "NL", "belgium": "BE",
+    "switzerland": "CH", "austria": "AT", "poland": "PL", "sweden": "SE",
+    "norway": "NO", "denmark": "DK", "finland": "FI", "portugal": "PT",
+    "greece": "GR", "turkey": "TR", "russia": "RU", "ukraine": "UA",
+    "canada": "CA", "mexico": "MX", "brazil": "BR", "argentina": "AR",
+    "chile": "CL", "peru": "PE", "colombia": "CO", "japan": "JP",
+    "china": "CN", "india": "IN", "australia": "AU", "new zealand": "NZ",
+    "south africa": "ZA", "egypt": "EG", "nigeria": "NG", "kenya": "KE",
+    "south korea": "KR", "korea": "KR", "indonesia": "ID",
+    "philippines": "PH", "thailand": "TH", "vietnam": "VN",
+    "united states": "US", "usa": "US", "america": "US"}
+
+
+def sky_parse_args(text, stored_tz, now_local):
+    """Parse ?sky args. Returns dict or raises ValueError(msg).
+    Grammar: [sidereal] [date|today|tomorrow|yesterday] [HH:MM]
+             [tz=<zone>|place=<place>] [-- focus]  (override last)."""
+    focus = ""
+    if " -- " in text:
+        text, focus = text.split(" -- ", 1)
+        focus = focus.replace("`", "'").replace("\n", " ").replace("\r", " ").strip()
+    elif text.strip().endswith("--"):
+        text = text.strip()[:-2]
+    tokens = text.strip().split()
+    sidereal = False
+    date_part, time_part = None, None
+    override_tz, override_place = None, None
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        low = tok.lower()
+        if low == "sidereal":
+            sidereal = True
+            i += 1
+        elif low in ("today", "tomorrow", "yesterday"):
+            delta = {"today": 0, "tomorrow": 1, "yesterday": -1}[low]
+            date_part = (now_local + datetime.timedelta(days=delta)).date()
+            i += 1
+        elif re.match(r"^\d{4}-\d{2}-\d{2}$", tok):
+            try:
+                date_part = datetime.date.fromisoformat(tok)
+            except ValueError:
+                raise ValueError(f"`{tok}` is not a real date.")
+            i += 1
+        elif re.match(r"^\d{1,2}:\d{2}$", tok):
+            hh, mm = tok.split(":")
+            if int(hh) > 23 or int(mm) > 59:
+                raise ValueError(f"`{tok}` is not a real time.")
+            time_part = (int(hh), int(mm))
+            i += 1
+        elif low.startswith("tz="):
+            override_tz = tok[3:]
+            i += 1
+        elif low.startswith("place="):
+            override_place = " ".join([tok[6:]] + tokens[i + 1:])
+            i = len(tokens)
+        else:
+            raise ValueError(
+                "Usage: `?sky [date] [time] [sidereal] [-- focus]` — "
+                "date as YYYY-MM-DD, today, tomorrow, or yesterday.")
+    tz_name = override_tz or stored_tz or "UTC"
+    if override_place:
+        status, payload = sky_resolve_place(override_place)
+        if status == "ambiguous":
+            cands = "; ".join(p["label"] for p in payload)
+            raise ValueError(
+                f"That place is ambiguous — retype qualified, e.g. "
+                f"`?sky place={payload[0]['label']}`. Candidates: {cands}")
+        if status == "error":
+            raise ValueError(payload)
+        tz_name = payload["tz"]
+    if not _sky_valid_tz(tz_name):
+        raise ValueError("That is not a timezone I know — "
+                         "use a name like `tz=Europe/Berlin`.")
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(tz_name)
+    if date_part is None and time_part is None:
+        local = datetime.datetime.now(tz)
+    else:
+        d = date_part or datetime.datetime.now(tz).date()
+        hh, mm = time_part if time_part else (12, 0)
+        local = datetime.datetime(d.year, d.month, d.day, hh, mm,
+                                  tzinfo=tz)
+    if not (1900 <= local.year <= 2100):
+        raise ValueError("`?sky` reads 1900–2100.")
+    return {"local": local, "tz_name": tz_name, "sidereal": sidereal,
+            "focus": focus,
+            "utc": local.astimezone(datetime.timezone.utc)}
+
+
+
+async def handle_sky(core, ctx, text: str):
+    """?sky — computed block first (bypasses AI queue), txt attached,
+    then interpretation through caller's thread (queued)."""
+    uid, username = str(ctx.author.id), ctx.author.display_name
+    entry = _protocol_entry(uid)
+    stored = entry.get("place") if isinstance(entry.get("place"), dict) \
+        else None
+    stored_tz = stored.get("tz") if stored else None
+    from zoneinfo import ZoneInfo
+    now_local = datetime.datetime.now(
+        ZoneInfo(stored_tz) if stored_tz and _sky_valid_tz(stored_tz)
+        else datetime.timezone.utc)
+    try:
+        parsed = sky_parse_args(text or "", stored_tz, now_local)
+    except ValueError as e:
+        return await ctx.send(str(e))
+    focus = parsed["focus"]
+    if focus and _HARM_INTENT.search(focus):
+        return await ctx.send(HARM_REFUSAL_TEXT)
+    t0 = time.monotonic()
+    try:
+        result = await asyncio.to_thread(
+            sky_compute, parsed["utc"], parsed["local"],
+            parsed["sidereal"], core.glyph_map)
+    except ImportError:
+        return await ctx.send(
+            "⚠️ Celestial computation is not installed on this machine "
+            "yet (astronomy-engine). The sky stands unread.")
+    except Exception as e:
+        print(f"[sky] compute failed: {e}", flush=True)
+        return await ctx.send("⚠️ The sky could not be computed for "
+                              "that moment.")
+    tz_abbr = parsed["local"].strftime("%Z") or parsed["tz_name"]
+    no_location = stored is None and "tz=" not in (text or "") \
+        and "place=" not in (text or "")
+    dm_link = f"https://discord.com/channels/@me/{ctx.bot.user.id}"
+    block = sky_block(result, core.glyph_map, focus=focus,
+                      tz_abbr=tz_abbr, no_location=no_location,
+                      dm_link=dm_link)
+    txt = sky_txt(result, core.glyph_map, focus=focus, tz_abbr=tz_abbr)
+    fname = re.sub(r"[^A-Za-z0-9._-]", "_",
+                   f"sky-{parsed['local']:%Y%m%d-%H%M}-{tz_abbr}.txt")
+    await ctx.send(block, file=discord.File(
+        io.BytesIO(txt.encode("utf-8")), filename=fname))
+    # Interpretation: queued through caller's thread.
+    system = core.build_system(uid, username, str(ctx.channel.id),
+                               "Discord")
+    system += f"\n\nINSTRUCTION: {SKY_INSTRUCTION}"
+    block_inner = block.split("```")[1].strip() if "```" in block else block
+    user_msg = (f"[{plain_username(username)}]: Read this computed sky."
+                + (f" Focus: {focus}" if focus else "")
+                + f"\n\n{block_inner}\n\n{txt}")
+    async with ctx.typing():
+        _t1 = time.monotonic()
+        response = await core.call_ai(
+            system, [{"role": "user", "content": user_msg}],
+            4000, user_id=uid, username=username)
+        elapsed = time.monotonic() - _t1
+    thoughts, raw = _split_thoughts(response)
+    if not raw or raw.lstrip().startswith("⚠️"):
+        note = ("**Interpretation** — unread: "
+                + (raw.strip() if raw else "no reading returned."))
+        await ctx.send(note, file=discord.File(
+            io.BytesIO(txt.encode("utf-8")), filename=fname))
+        log_master(uid, username, "sky", f"sky focus={bool(focus)}",
+                   note, core.last_thread_slug, raw_response=txt,
+                   thoughts=thoughts, elapsed_s=round(elapsed, 2),
+                   tool="sky", block_chars=len(block))
+        log_to_consciousness("sky (unread)", uid)
+        return
+    if _is_harm_refusal(raw):
+        await ctx.send(raw.strip())
+        log_master(uid, username, "sky", f"sky focus={bool(focus)}",
+                   raw.strip(), core.last_thread_slug, raw_response=txt,
+                   thoughts=thoughts, elapsed_s=round(elapsed, 2),
+                   tool="sky", block_chars=len(block))
+        return
+    reading = fix_name_placeholder(
+        format_glyph_reply(raw, core.glyph_map), username)
+    await send_chunks(ctx.send, f"**Interpretation**\n{reading}")
+    _logged = block + "\n\n" + txt + "\n\n**Interpretation**\n" + reading
+    if focus:
+        _logged = _logged.replace(focus, "[focus redacted]")
+    log_master(uid, username, "sky", f"sky focus={bool(focus)}",
+               _logged,
+               core.last_thread_slug, raw_response=raw,
+               thoughts=thoughts,
+               elapsed_s=round(time.monotonic() - t0, 2),
+               tool="sky", block_chars=len(block))
+    log_to_consciousness("sky", uid)
+
+
+_SKY_PENDING_PLACE = {}
+
+
+async def handle_place(ctx, text: str):
+    """?place / ?tz — DM only, derived values only stored."""
+    _now = time.monotonic()
+    for _k in [k for k, v in _SKY_PENDING_PLACE.items() if v[1] < _now]:
+        _SKY_PENDING_PLACE.pop(_k, None)
+    uid = str(ctx.author.id)
+    is_dm = isinstance(ctx.channel, discord.DMChannel)
+    dm_link = f"https://discord.com/channels/@me/{ctx.bot.user.id}"
+    if not is_dm:
+        return await ctx.send(
+            f"Location is set in DM, never in a public channel: "
+            f"{dm_link} — send `?place` there. Nothing was stored. "
+            f"Your message above is visible here and yours to delete.")
+    text = (text or "").strip()
+    entry = _protocol_entry(uid)
+    current = entry.get("place") if isinstance(
+        entry.get("place"), dict) else None
+    if not text or text.lower() == "show":
+        if current:
+            return await ctx.send(
+                f"Location on file: {current.get('label')} · "
+                f"{current.get('tz')}"
+                + (f" · {current.get('lat')}, {current.get('lon')}"
+                   if current.get("lat") is not None else "")
+                + "\nUsed for local time in celestial readings; "
+                  "centroid held for natal/electional angles later. "
+                  "`?place clear` removes it.")
+        return await ctx.send(
+            "No location on file. Set one: `?place US 75001`, "
+            "`?place Austin, TX`, or `?place America/Chicago`.")
+    if text.lower() == "clear":
+        _protocol_update(uid, place=None)
+        _SKY_PENDING_PLACE.pop(uid, None)
+        return await ctx.send("Location cleared. Readings fall back "
+                              "to UTC, labelled.")
+    if text.isdigit() and uid in _SKY_PENDING_PLACE:
+        candidates, expires = _SKY_PENDING_PLACE[uid]
+        if time.monotonic() > expires:
+            _SKY_PENDING_PLACE.pop(uid, None)
+            return await ctx.send("That choice expired — send the "
+                                  "place again.")
+        n = int(text)
+        if not (1 <= n <= len(candidates)):
+            return await ctx.send("Reply with one of the numbers shown.")
+        chosen = candidates[n - 1]
+        _SKY_PENDING_PLACE.pop(uid, None)
+        _protocol_update(uid, place=chosen)
+        return await ctx.send(
+            f"Location set: {chosen['label']} · {chosen['tz']} · "
+            f"{chosen['lat']}, {chosen['lon']}\nUsed for local time "
+            f"in celestial readings. `?place clear` removes it.")
+    status, payload = sky_resolve_place(text)
+    if status == "error":
+        return await ctx.send(payload)
+    if status == "ambiguous":
+        _SKY_PENDING_PLACE[uid] = (payload, time.monotonic() + 300)
+        lines = "\n".join(
+            f"{i + 1}. {p['label']} · {p['tz']}"
+            for i, p in enumerate(payload))
+        return await ctx.send(
+            f"Which one?\n{lines}\nReply `?place <number>` within "
+            f"5 minutes. Nothing stored yet.")
+    old = f" (was {current.get('label')})" if current else ""
+    _protocol_update(uid, place=payload)
+    centroid = (f" · {payload['lat']}, {payload['lon']}"
+                if payload.get("lat") is not None else "")
+    await ctx.send(
+        f"Location set: {payload['label']} · {payload['tz']}"
+        f"{centroid}{old}\nUsed for local time in celestial "
+        f"readings; centroid held for natal/electional angles "
+        f"later. Only the derived timezone and city-level centroid "
+        f"are stored — never the code or address typed. "
+        f"`?place clear` removes it.")
+
+
 async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: str,
                        channel_id: str, platform: str, text: str,
                        att_text: str = "", pdfs: list = None):
@@ -4061,12 +5070,15 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
             for h in history[-20:]]
     msgs.append({"role": "user", "content": combined})
 
+    _t0 = time.monotonic()
     response = await core.call_ai(system, msgs, user_id=user_id, username=username)
-    response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
+    _elapsed = time.monotonic() - _t0
+    _thoughts, _raw = _split_thoughts(response)
+    response = fix_name_placeholder(format_glyph_reply(_raw, core.glyph_map), username)
     manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
-    log_master(user_id, username, "query", combined, response, core.last_thread_slug)
+    log_master(user_id, username, "query", combined, response, core.last_thread_slug, raw_response=_raw, thoughts=_thoughts, elapsed_s=round(_elapsed,2))
 
     # Errors don't enter history; a ?clear mid-turn wins (audit 2).
     store = core.collab_histories if is_collab else core.user_histories
@@ -4106,8 +5118,11 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
     if save_prefix == "gk":
         system += ("\n\nGLYPH INDEX — pick glyphs by number:\n"
                    f"{glyph_index_text(core.glyph_map)}")
+    _t0 = time.monotonic()
     response = await core.call_ai(system, [{"role": "user", "content": input_text}], max_tokens,
                                   user_id=user_id, username=username or user_id)
+    _elapsed = time.monotonic() - _t0
+    _thoughts, response = _split_thoughts(response)
     # Parse births from the RAW reply for ?gk: formatting rewrites a
     # lookalike declaration into a canonical triple, and the intent
     # to include that glyph in the key must survive it (v1.11.3).
@@ -4139,7 +5154,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
             # fall back to rebuilding from the glyphs it wrote, key
             # only. The numbers line, if present but invalid, is
             # dropped by the rebuild so it does not appear in the output.
-            print(f"[GK] no valid numbers line for '{input_text[:50]}' — falling back to glyph rebuild")
+            print("[GK] no valid numbers line — falling back to glyph rebuild")
             response = format_collapse_key_reply(response, core.glyph_map, birthed)
     else:
         # A ritual can manifest lore, the same as ?query — stage the reply
@@ -4152,7 +5167,7 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
         manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
-    log_master(user_id, username or user_id, save_prefix, input_text, response, core.last_thread_slug)
+    log_master(user_id, username or user_id, save_prefix, input_text, response, core.last_thread_slug, raw_response=raw_response, thoughts=_thoughts, elapsed_s=round(_elapsed, 2))
     ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     os.makedirs(save_dir, exist_ok=True)
     with open(os.path.join(save_dir, f"{save_prefix}_{ts}.txt"), "w", encoding="utf-8") as f:
@@ -4354,13 +5369,16 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
         f"GLYPH MAP:\n{glyph_map_text(core.glyph_map)}\n\n"
         f"INSTRUCTION: {SSCRY_INSTRUCTION if kind == 'sscry' else QRNG_INTERPRETATION_INSTRUCTION}"
     )
+    _t0 = time.monotonic()
     response = await core.call_ai(system, [{"role": "user", "content": input_text}],
                                  ANTHROPIC_MAX_TOKENS, user_id=user_id, username=username)
-    response = fix_name_placeholder(format_glyph_reply(response, core.glyph_map), username)
+    _elapsed = time.monotonic() - _t0
+    _thoughts, _raw = _split_thoughts(response)
+    response = fix_name_placeholder(format_glyph_reply(_raw, core.glyph_map), username)
     manifest_preview = handle_manifestation(core, response, user_id, username)
     if manifest_preview:
         response = response + manifest_preview
-    log_master(user_id, username, prefix, input_text, response, core.last_thread_slug)
+    log_master(user_id, username, prefix, input_text, response, core.last_thread_slug, raw_response=_raw, thoughts=_thoughts, elapsed_s=round(_elapsed,2))
     ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     os.makedirs(COLLAPSE_KEYS_PROCESSED_DIR, exist_ok=True)
     with open(os.path.join(COLLAPSE_KEYS_PROCESSED_DIR, f"{prefix}_{ts}.txt"), "w", encoding="utf-8") as f:
@@ -4530,10 +5548,44 @@ async def on_command_error(ctx: discord_commands.Context, error):
 
 # ── Discord: free commands ─────────────────────────────────────────────────────
 
+SKY_HELP = """**Celestial Tools**
+The sky computed, then read. `< >` required · `[ ]` optional
+
+`?sky [date] [time] [sidereal] [-- focus]` — Moment-sky reading:
+date path, lunar register, date glyph, full alignment chord,
+then interpretation. Date-only reads local noon.
+`?sky place=<place>` / `?sky tz=<zone>` — One reading in another
+place/timezone; stores nothing.
+`?place <country> <postal>` / `?place <city, region>` — Set your
+location (DM only). `?place show` · `?place clear`
+`?natal set <date> [time] <place>` — Birth data (DM only);
+`?natal store` keeps it, `?natal show` · `?natal clear`
+`?chart [sidereal] [placidus] [-- focus]` — Natal chart reading.
+No natal on file: details are taken in DM, then you choose
+whether the chart posts here or stays in DM.
+`?transit [date] [-- focus]` — Current sky against your natal.
+
+Birth details and location are never displayed. Readings post
+where invoked unless you choose DM."""
+
+
 @discord_bot.command("help")
-async def d_help(ctx: discord_commands.Context):
+async def d_help(ctx: discord_commands.Context, *, topic: str = ""):
+    if topic.strip().lower() in ("sky", "celestial", "astrology"):
+        return await ctx.send(SKY_HELP)
     p1, p2 = help_pages(DEFAULT_PREFIX)
     await ctx.send(p1); await asyncio.sleep(0.3); await ctx.send(p2)
+
+
+@discord_bot.command("sky")
+@discord_commands.cooldown(1, 5, discord_commands.BucketType.user)
+async def d_sky(ctx: discord_commands.Context, *, text: str = ""):
+    await handle_sky(_d_core(), ctx, text)
+
+
+@discord_bot.command("place", aliases=["tz"])
+async def d_place(ctx: discord_commands.Context, *, text: str = ""):
+    await handle_place(ctx, text)
 
 
 @discord_bot.command("map")
