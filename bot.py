@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.1.4"
+__version__ = "2.1.5"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -3997,7 +3997,14 @@ SKY_INSTRUCTION = (
     "lunar register, and alignment chord were calculated exactly and "
     "posted above your reading; you did not compute them and must not "
     "alter, add, or invent placements, aspects, or glyphs. Read only "
-    "what the block sounds. Begin from the date glyph and the Moon's "
+    "what the block sounds. "
+    "Bodies, points, and signs are named in plain words only — never "
+    "glyph-numbered, never given planetary symbols as glyphs; the "
+    "only glyphs in the reading are the date glyph and the glyphs "
+    "the chord sounds, exactly as computed. Speak in the System's "
+    "own vocabulary — field, collapse, resonance, hue, density — "
+    "not chakras or borrowed astrology. "
+    "Begin from the date glyph and the Moon's "
     "register: what row of the map this moment stands in. Then read "
     "the tightest three aspects in the chord — each body in its sign, "
     "through the harmonic and the glyph it sounds — and let the rest "

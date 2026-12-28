@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.1.5] — Sky instruction: plain body names (2026-12-28)
+
+- ?sky interpretation instruction: bodies and points named in plain words, never glyph-numbered or given invented glyphs; glyphs only from the computed chord, date path, and lunar register.
+- Reading vocabulary held to the System's own terms; imported astrology framing (chakras and the like) kept out.
+
 ## [2.1.4] — DM link fix (2026-12-28)
 
 - ?place/?sky DM link now a bot mention (channels/@me link resolved as unknown).
