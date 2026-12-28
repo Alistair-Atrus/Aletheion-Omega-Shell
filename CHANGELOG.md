@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.1.6] — Public ?place opens DM (2026-12-28)
+
+- Running `?place` in a public channel now opens a DM from the bot to the user with setup instructions, instead of relying on a profile link; falls back to the mention if DMs are closed. Nothing is stored from the public attempt.
+
 ## [2.1.5] — Sky instruction: plain body names (2026-12-28)
 
 - ?sky interpretation instruction: bodies and points named in plain words, never glyph-numbered or given invented glyphs; glyphs only from the computed chord, date path, and lunar register.

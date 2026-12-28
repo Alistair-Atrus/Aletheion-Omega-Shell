@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.1.5"
+__version__ = "2.1.6"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4918,9 +4918,18 @@ async def handle_place(ctx, text: str):
     is_dm = isinstance(ctx.channel, discord.DMChannel)
     dm_link = f"<@{ctx.bot.user.id}>"
     if not is_dm:
+        try:
+            await ctx.author.send(
+                "Set your location here, in DM — send `?place` with a "
+                "postal code and country (e.g. `?place US 76086`), a "
+                "city, or a timezone name. Only the derived timezone "
+                "and city-level centroid are stored.")
+            dm_note = "I have opened a DM with you — set it there."
+        except Exception:
+            dm_note = f"Message {dm_link} directly to set it."
         return await ctx.send(
-            f"Location is set in DM, never in a public channel: "
-            f"{dm_link} — send `?place` there. Nothing was stored. "
+            f"Location is set in DM, never in a public channel. "
+            f"{dm_note} Nothing was stored. "
             f"Your message above is visible here and yours to delete.")
     text = (text or "").strip()
     entry = _protocol_entry(uid)
