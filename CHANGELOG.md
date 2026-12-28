@@ -10,6 +10,17 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.1.4] — DM link fix (2026-12-28)
+
+- ?place/?sky DM link now a bot mention (channels/@me link resolved as unknown).
+- requirements.txt: tzdata added (Windows Python ships no timezone database; ?sky zone lookup failed without it).
+
+## [2.1.3] — Second audit fixes, fallback removal (2026-12-28)
+
+- Epoch compute crash fixed (single-point trajectory seed); `?sky -- focus` parses without leading space.
+- Focus redaction extended to raw/thoughts/refusal logs; node axis counted once in tightest three; today/tomorrow follow tz=/place= override; spaced GB/CA postal codes resolve; truncation announced in block; place bundle loads off the event loop.
+- Cloud AI fallbacks removed entirely: local model only, plain failure message when it is down. Dead code and keys gone.
+
 ## [2.1.2] — Celestial tools Phase 1 (2026-12-28)
 
 - ?sky moment-sky reading: computed block (18 bodies/points, full alignment chord, date path/register/glyph, fixed stars ≤1°) in one code-block message with in-depth .txt always attached; interpretation separate message through caller's thread; block bypasses AI queue; focus held for the reading, not echoed.

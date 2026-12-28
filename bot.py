@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.1.2"
+__version__ = "2.1.4"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -51,8 +51,6 @@ except ImportError:
 load_dotenv()
 
 DISCORD_BOT_TOKEN  = os.getenv("DISCORD_BOT_TOKEN")
-ANTHROPIC_API_KEY  = os.getenv("ANTHROPIC_API_KEY")
-GEMINI_API_KEY     = os.getenv("GEMINI_API_KEY")
 # AnythingLLM — local model (the local model in the Cybermancy workspace).
 # Default path is per-Discord-user threads:
 #   POST {URL}/api/v1/workspace/{slug}/thread/new
@@ -95,15 +93,7 @@ ANNOUNCE_MESSAGE    = os.getenv(
 DEFAULT_PREFIX    = "?"
 MAX_HISTORY_TURNS = 50
 
-CLAUDE_MODEL         = "claude-sonnet-5-6"
-ANTHROPIC_API_URL    = "https://api.anthropic.com/v1/messages"
-ANTHROPIC_MAX_TOKENS = 2048
-
-GEMINI_MODEL   = "gemini-2.5-flash"
-GEMINI_API_URL = (
-    f"https://generativelanguage.googleapis.com/v1beta/models"
-    f"/{GEMINI_MODEL}:generateContent"
-)
+DEFAULT_MAX_TOKENS = 2048
 # Cloudflare Workers AI — the image provider for ?dream / ?sigil.
 # Free account: 10,000 Neurons/day, resets daily, no credit card.
 # FLUX.1-schnell costs ~57.6 neurons per 1024x1024 4-step image, so the
@@ -1250,7 +1240,7 @@ def log_to_consciousness(event: str, user_id: str):
 
 # ── Silence / Seal protocols (v1.14.0) ─────────────────────────────────────
 # Astrust's original $sx/$zx were placeholders ("reserved for future
-# expansion" in his GEMINI.md): a log line and a fixed reply. Now real,
+# expansion" in his the audit notes): a log line and a fixed reply. Now real,
 # per-user, stored in the caller's threads.json entry:
 #   ?sx          one-shot stillness instruction on the caller's next AI
 #                turn, then it is spent.
@@ -2095,7 +2085,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
             or tok == "UNMAPPED"
             or tok.lower() == _gk_meaning(g, glyph_map, {}).lower()
             or (single and tok[:1] in ".·•_—–-")
-        )  # v2.0.19 draft (Gemini audit): narrowed the single-token
+        )  # v2.0.19 draft (audit): narrowed the single-token
         # non-alpha trigger — "Step 1 (pre-check)" is prose, not iden;
         # "129 (.anchor)" is still garbage annotation, number wins.
         if not fires:
@@ -2374,8 +2364,7 @@ def format_glyph_reply(text: str, glyph_map: Dict) -> str:
         parts = re.findall(pattern, run)
         if not parts or "".join(parts) != run:
             return m.group(0)
-        # Punctuation glyphs alone are prose (v2.0.19 draft, Gemini
-        # audit): "A + B" and "2020 – 2026" are not summ/diff. In a
+        # Punctuation glyphs alone are prose (v2.0.19 draft audit): "A + B" and "2020 – 2026" are not summ/diff. In a
         # run with other glyphs, or in canonical dress handled by
         # earlier steps, they still format.
         if all(p in ("+", "–", "-") for p in parts):
@@ -3340,7 +3329,7 @@ class CybermancyCore:
                 refresh_token = entry.get("refresh_system")
                 force_system = bool(refresh_token)
                 # State commits only after a successful reply (v2.0.19
-                # draft, Gemini audit 2026-12-23): count/refresh were
+                # draft, audit 2026-12-23): count/refresh were
                 # written before the HTTP call, so a failed first turn
                 # skipped SESSION/LORE injection until turn 11 and a
                 # failed refresh turn discarded the flag.
@@ -3390,8 +3379,7 @@ class CybermancyCore:
                                 j = system.find(end, i) if i >= 0 else -1
                                 if i >= 0 and j >= 0:
                                     parts.append(system[i:j + len(end)])
-                        # PDF blocks ride every turn (v2.0.19 draft, Gemini
-                        # audit): they were built into system then dropped
+                        # PDF blocks ride every turn (v2.0.19 draft audit): they were built into system then dropped
                         # here except on refresher turns.
                         for m in re.finditer(r"=== PDF: .*?=== END PDF ===", system, re.DOTALL):
                             parts.append(m.group(0))
@@ -3424,7 +3412,7 @@ class CybermancyCore:
                                     # code did here is gone.
                                     # Preserve the record (sealed_directive,
                                     # pending_silence) — only the slug died
-                                    # (v2.0.19 draft, Gemini audit). Fresh
+                                    # (v2.0.19 draft, audit). Fresh
                                     # thread = turn 1: rebuild so SESSION/
                                     # LORE ride along.
                                     mapping = load_thread_map()
@@ -3563,53 +3551,10 @@ class CybermancyCore:
                     await asyncio.sleep(5)
         return "⚠️ AnythingLLM exhausted retries."
 
-    async def _gemini(self, system: str, messages: List[Dict], max_tokens: int) -> str:
-        if not GEMINI_API_KEY:
-            return "⚠️ No AI keys configured — both Claude and Gemini are unavailable."
-        contents = [
-            {"role": "user",  "parts": [{"text": f"[SYSTEM]\n{system}\n[/SYSTEM]\n\nAcknowledge."}]},
-            {"role": "model", "parts": [{"text": "Acknowledged. Glyphic Cybermancy System ready."}]},
-        ]
-        for m in messages:
-            contents.append({
-                "role": "model" if m["role"] == "assistant" else "user",
-                "parts": [{"text": m["content"]}],
-            })
-        url = GEMINI_API_URL
-        payload = {"contents": contents, "generationConfig": {"maxOutputTokens": max_tokens}}
-        async with aiohttp.ClientSession() as session:
-            for attempt in range(3):
-                try:
-                    async with session.post(url, json=payload,
-                                            headers={"x-goog-api-key": GEMINI_API_KEY},
-                                            timeout=aiohttp.ClientTimeout(total=120)) as resp:
-                        if resp.status == 200:
-                            data = await resp.json()
-                            print("[AI] Gemini responded.")
-                            try:
-                                return data["candidates"][0]["content"]["parts"][0]["text"]
-                            except (KeyError, IndexError, TypeError):
-                                return "⚠️ Gemini returned no usable answer (safety block or empty candidates)."
-                        if resp.status == 429:
-                            await asyncio.sleep(20 * (attempt + 1))
-                        else:
-                            print(f"[AI] Gemini error {resp.status}: {(await resp.text())[:300]}")
-                            return f"⚠️ Gemini error ({resp.status})."
-                except asyncio.TimeoutError:
-                    if attempt == 2:
-                        return "⚠️ Gemini timed out."
-                    await asyncio.sleep(5)
-                except Exception as e:
-                    if attempt == 2:
-                        print(f"[AI] Gemini connection error: {e}")
-                        return "⚠️ Gemini connection error."
-                    await asyncio.sleep(5)
-        return "⚠️ Gemini exhausted retries."
-
     _ai_lock = None  # asyncio.Lock, created on first use (loop-bound)
 
     async def call_ai(self, system: str, messages: List[Dict],
-                      max_tokens: int = ANTHROPIC_MAX_TOKENS,
+                      max_tokens: int = DEFAULT_MAX_TOKENS,
                       user_id: Optional[str] = None, username: str = "") -> str:
         """Serialized (v2.0.20 draft): one generation at a time, so
         simultaneous queries queue instead of contending for the
@@ -3635,14 +3580,10 @@ class CybermancyCore:
             return result
 
     async def _call_ai_inner(self, system: str, messages: List[Dict],
-                      max_tokens: int = ANTHROPIC_MAX_TOKENS,
+                      max_tokens: int = DEFAULT_MAX_TOKENS,
                       user_id: Optional[str] = None, username: str = "") -> str:
-        """AnythingLLM local first, Claude second, Gemini fallback.
-
-        Local path, in order: per-user AnythingLLM thread (if enabled and
-        a user_id is given), then the OpenAI-compatible endpoint. Either
-        local failure falls through to Claude/Gemini as before.
-        """
+        """AnythingLLM only: per-user thread, then OpenAI-compatible
+        endpoint. Plain failure message when AnythingLLM is down."""
         self.last_thread_slug = None
         if _llm_restarting:
             return LLM_RESTARTING_REPLY
@@ -3660,81 +3601,29 @@ class CybermancyCore:
                 system += f"\n\n{SILENCE_INSTRUCTION}"
                 print(f"[sx] stillness applied to {plain_username(username) or user_id}'s turn.",
                       flush=True)
-        if ANYTHINGLLM_API_KEY and ANYTHINGLLM_WORKSPACE:
-            if ANYTHINGLLM_THREADS and user_id:
-                threaded = await self._anythingllm_thread(system, messages, user_id, username)
-                if threaded == "⚠️ TIMEOUT":
-                    if maybe_restart_anythingllm("thread generation timed out"):
-                        return AI_TIMEOUT_RESTART_REPLY
-                    return AI_TIMEOUT_REPLY
-                if threaded is not None and "returned only reasoning" in threaded:
-                    return threaded  # model answered; no fallback re-run
-                if threaded is not None and not threaded.startswith("⚠️ AnythingLLM"):
-                    return threaded
-                if threaded is not None:
-                    print(f"[AI] {threaded[:200]} — falling back to OpenAI-compatible endpoint.")
-            local = await self._anythingllm(system, messages, max_tokens)
-            if local == AI_TIMEOUT_REPLY:
-                if maybe_restart_anythingllm("generation timed out"):
+        if not (ANYTHINGLLM_API_KEY and ANYTHINGLLM_WORKSPACE):
+            return ("⚠️ No AI configured — set ANYTHINGLLM_API_KEY + "
+                    "ANYTHINGLLM_WORKSPACE in .env.")
+        if ANYTHINGLLM_THREADS and user_id:
+            threaded = await self._anythingllm_thread(system, messages, user_id, username)
+            if threaded == "⚠️ TIMEOUT":
+                if maybe_restart_anythingllm("thread generation timed out"):
                     return AI_TIMEOUT_RESTART_REPLY
-                return local
-            if local is not None and "returned only reasoning" in local:
-                return local
-            if local is not None and not local.startswith("⚠️ AnythingLLM"):
-                return local
-            if local is not None:
-                print(f"[AI] {local[:200]}")
-                if not ANTHROPIC_API_KEY and not GEMINI_API_KEY:
-                    return local
-                print("[AI] Falling back from AnythingLLM to Claude/Gemini.")
-        if not ANTHROPIC_API_KEY:
-            if not GEMINI_API_KEY:
-                return ("⚠️ No AI configured — set ANYTHINGLLM_API_KEY + "
-                        "ANYTHINGLLM_WORKSPACE in .env, or an Anthropic / Gemini key.")
-            print("[AI] No Anthropic key — using Gemini.")
-            return await self._gemini(system, messages, max_tokens)
-
-        headers = {
-            "x-api-key": ANTHROPIC_API_KEY,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        }
-        payload = {
-            "model": CLAUDE_MODEL,
-            "max_tokens": max_tokens,
-            "system": system,
-            "messages": messages,
-        }
-        async with aiohttp.ClientSession() as session:
-            for attempt in range(5):
-                try:
-                    async with session.post(ANTHROPIC_API_URL, json=payload, headers=headers,
-                                            timeout=aiohttp.ClientTimeout(total=120)) as resp:
-                        if resp.status == 200:
-                            return (await resp.json())["content"][0]["text"]
-                        if resp.status in (401, 529):
-                            print(f"[AI] Claude {resp.status} — falling back to Gemini.")
-                            return await self._gemini(system, messages, max_tokens)
-                        if resp.status == 429:
-                            if attempt == 4:
-                                return await self._gemini(system, messages, max_tokens)
-                            await asyncio.sleep(15 * (attempt + 1))
-                        elif 500 <= resp.status < 600:
-                            if attempt == 4:
-                                return await self._gemini(system, messages, max_tokens)
-                            await asyncio.sleep(10 * (attempt + 1))
-                        else:
-                            print(f"[AI] Claude {resp.status} — falling back to Gemini.")
-                            return await self._gemini(system, messages, max_tokens)
-                except asyncio.TimeoutError:
-                    if attempt == 4:
-                        return await self._gemini(system, messages, max_tokens)
-                    await asyncio.sleep(2 ** (attempt + 1))
-                except Exception:
-                    if attempt == 4:
-                        return await self._gemini(system, messages, max_tokens)
-                    await asyncio.sleep(2 ** (attempt + 1))
-        return await self._gemini(system, messages, max_tokens)
+                return AI_TIMEOUT_REPLY
+            if threaded is not None and "returned only reasoning" in threaded:
+                return threaded
+            if threaded is not None and not threaded.startswith("⚠️ AnythingLLM"):
+                return threaded
+            if threaded is not None:
+                print(f"[AI] {threaded[:200]} — falling back to OpenAI-compatible endpoint.")
+        local = await self._anythingllm(system, messages, max_tokens)
+        if local == AI_TIMEOUT_REPLY:
+            if maybe_restart_anythingllm("generation timed out"):
+                return AI_TIMEOUT_RESTART_REPLY
+            return local
+        if local is not None:
+            return local
+        return "⚠️ AnythingLLM is unavailable — is it running?"
 
     # ── System context builder ─────────────────────────────────────────────────
 
@@ -4050,7 +3939,7 @@ class CybermancyCore:
                              notify=None):
         """Local SD Forge first; Cloudflare Workers AI stays as the fallback
         (kept intact below) when Forge is down, errors, or is disabled.
-        No Pollinations, no Gemini.
+        No Pollinations.
 
         v1.9.0: a fresh Collapse Key is drawn for the focus first (the
         ?gk path, model-picked numbers, no quota) and its glyphs lead
@@ -4312,6 +4201,8 @@ class _SkyEphemeris:
             raise ValueError("outside 1800-2200 design range")
         self._extend(1 if t >= 0 else -1, t)
         arr = self._traj[body]
+        if len(arr) == 1:  # exactly at epoch seed, nothing to extend
+            return list(arr[0][1:4])
         lo, hi = 0, len(arr) - 1
         while hi - lo > 1:
             m = (lo + hi) // 2
@@ -4514,6 +4405,33 @@ def _sky_chain_text(n):
     return "→".join(str(x) for x in _sky_chain(n))
 
 
+def _sky_tight(aspects):
+    """Tightest three, node axis counted once (NN/SN same other body)."""
+    out, seen_axis = [], set()
+    for x in aspects:
+        if x["structural"]:
+            continue
+        pair = {x["a"], x["b"]}
+        if pair & {"NorthNode", "SouthNode"}:
+            other = (pair - {"NorthNode", "SouthNode"}).pop() \
+                if len(pair) == 2 else None
+            if other in seen_axis:
+                continue
+            seen_axis.add(other)
+        out.append(x)
+        if len(out) == 3:
+            break
+    return out
+
+
+def _sky_redact(text, focus):
+    """Scrub focus from logged text; short focuses left (replace
+    would mangle ordinary words)."""
+    if not text or not focus or len(focus) < 4:
+        return text
+    return text.replace(focus, "[focus redacted]")
+
+
 def sky_block(result, glyph_map, focus="", tz_abbr="UTC",
               no_location=False, dm_link=""):
     """Compact computed block, one Discord message in a code block."""
@@ -4546,7 +4464,7 @@ def sky_block(result, glyph_map, focus="", tz_abbr="UTC",
         lines.append(" · ".join(pos[i:i + 6]))
     reg = result["register"]
     lines.append(f"Chord r{reg}, tightest first:")
-    tight = [x for x in result["aspects"] if not x["structural"]][:3]
+    tight = _sky_tight(result["aspects"])
     tight_ids = {id(x) for x in tight}
     if tight:
         parts = []
@@ -4582,10 +4500,18 @@ def sky_block(result, glyph_map, focus="", tz_abbr="UTC",
     block = _render(lines)
     if len(block) > 2000:  # drop footer
         lines = lines[:-1]; block = _render(lines)
+    truncated = False
     while len(block) > 2000 and len(lines) > 8:
         # drop compact chord tail lines (keep header/positions/tight)
         lines.pop(-2 if lines[-1].startswith("Fixed star") else -1)
+        truncated = True
         block = _render(lines)
+    if truncated:
+        lines.append("… chord truncated — full chord in attachment")
+        block = _render(lines)
+        while len(block) > 2000 and len(lines) > 9:
+            lines.pop(-3 if lines[-2].startswith("Fixed star") else -2)
+            block = _render(lines)
     if len(block) > 2000:  # final clamp, never crash
         block = block[:1990].rsplit("\n", 1)[0] + "\n```" + suffix
         block = block[:2000]
@@ -4602,9 +4528,8 @@ def sky_txt(result, glyph_map, focus="", tz_abbr="UTC"):
     if focus:
         out.append("Focus: (held for the reading)")
     y, m, d = local.year, local.month, local.day
-    out.append(f"Date {y}→{'→'.join(str(x) for x in _sky_chain(y)[1:])} · "
-               f"{m}→{'→'.join(str(x) for x in _sky_chain(m)[1:])} · "
-               f"{d}→{'→'.join(str(x) for x in _sky_chain(d)[1:])} · "
+    out.append(f"Date {_sky_chain_text(y)} · {_sky_chain_text(m)} · "
+               f"{_sky_chain_text(d)} · "
                f"path {'→'.join(str(x) for x in result['path'])}")
     out.append(f"Moon {'waning' if result['waning'] else 'waxing'}, "
                f"phase {snap['phase']:.1f}°, illumination "
@@ -4618,7 +4543,7 @@ def sky_txt(result, glyph_map, focus="", tz_abbr="UTC"):
     out.append("Positions (geocentric ecliptic longitude):")
     for b in SKY_BODIES:
         lon = snap["at"][b]["disp"]
-        rx = " Rx" if snap["rates"][b] < 0 and b not in ("Sun", "Moon") \
+        rx = " Rx" if snap["rates"][b] < 0 and b not in ("Sun", "Moon", "NorthNode", "SouthNode", "Lilith") \
             else ""
         out.append(f"  {SKY_DISPLAY.get(b, b)}: {_sky_degmin(lon)} "
                    f"{SKY_SIGNS[_sky_sign_idx(lon)]}{rx} "
@@ -4626,7 +4551,7 @@ def sky_txt(result, glyph_map, focus="", tz_abbr="UTC"):
     out.append("")
     out.append(f"Alignment chord (register {result['register']}, "
                f"glyph = harmonic + 9×(register−1)), tightest first:")
-    tight = [x for x in result["aspects"] if not x["structural"]][:3]
+    tight = _sky_tight(result["aspects"])
     for x in result["aspects"]:
         num = x["h"] + 9 * (result["register"] - 1)
         gg, pp, dd = _sky_glyph_entry(glyph_map, num)
@@ -4706,14 +4631,29 @@ def sky_resolve_place(text):
         return "error", "Give a place: `?place US 75001`, `?place Austin, TX`, or `?place America/Chicago`."
     if _sky_valid_tz(text) and "/" in text or text == "UTC":
         return "ok", {"tz": text, "lat": None, "lon": None, "label": text}
-    m = re.match(r"^([A-Za-z]{2})\s+(\S+)$", text)
-    if m and any(ch.isdigit() for ch in m.group(2)):
-        cc, code = m.group(1).upper(), m.group(2).replace(" ", "").upper()
+    m = re.match(r"^([A-Za-z]{2})\s+(.+)$", text)
+    if m and any(ch.isdigit() for ch in m.group(2)) and \
+            re.match(r"^[A-Za-z0-9][A-Za-z0-9 \-]*$", m.group(2).strip()):
+        cc = m.group(1).upper()
+        code = re.sub(r"[ \-]", "", m.group(2)).upper()
         try:
             data = _sky_places()
         except Exception:
             return "error", "Place data is not installed on this machine yet."
-        f = data["_postal"].get((cc, code))
+        # Bundle keys outward codes only for GB (SW1A) / CA FSA (K1A):
+        # try full code, then outward/FSA prefix.
+        candidates = [code]
+        if cc == "GB" and len(code) >= 5:
+            candidates.append(code[:-3])
+        elif cc == "CA" and len(code) > 3:
+            candidates.append(code[:3])
+        elif len(code) > 5:
+            candidates.append(code[:5])
+        f = None
+        for cand in candidates:
+            f = data["_postal"].get((cc, cand))
+            if f:
+                break
         if not f:
             return "error", "That postal code was not found for that country. Try `?place <city, region>`."
         label = f[5] + (f", {f[6]}" if f[6] else "") + f", {cc}"
@@ -4785,14 +4725,13 @@ def sky_parse_args(text, stored_tz, now_local):
     Grammar: [sidereal] [date|today|tomorrow|yesterday] [HH:MM]
              [tz=<zone>|place=<place>] [-- focus]  (override last)."""
     focus = ""
-    if " -- " in text:
-        text, focus = text.split(" -- ", 1)
+    parts = re.split(r"(?:^|\s)--(?:\s|$)", text, maxsplit=1)
+    if len(parts) == 2:
+        text, focus = parts
         focus = focus.replace("`", "'").replace("\n", " ").replace("\r", " ").strip()
-    elif text.strip().endswith("--"):
-        text = text.strip()[:-2]
     tokens = text.strip().split()
     sidereal = False
-    date_part, time_part = None, None
+    date_part, time_part, relative_delta = None, None, None
     override_tz, override_place = None, None
     i = 0
     while i < len(tokens):
@@ -4802,8 +4741,8 @@ def sky_parse_args(text, stored_tz, now_local):
             sidereal = True
             i += 1
         elif low in ("today", "tomorrow", "yesterday"):
-            delta = {"today": 0, "tomorrow": 1, "yesterday": -1}[low]
-            date_part = (now_local + datetime.timedelta(days=delta)).date()
+            relative_delta = {"today": 0, "tomorrow": 1,
+                              "yesterday": -1}[low]
             i += 1
         elif re.match(r"^\d{4}-\d{2}-\d{2}$", tok):
             try:
@@ -4843,6 +4782,10 @@ def sky_parse_args(text, stored_tz, now_local):
                          "use a name like `tz=Europe/Berlin`.")
     from zoneinfo import ZoneInfo
     tz = ZoneInfo(tz_name)
+    if relative_delta is not None:
+        # "today" is today in the effective (possibly override) zone.
+        date_part = (now_local.astimezone(tz) +
+                     datetime.timedelta(days=relative_delta)).date()
     if date_part is None and time_part is None:
         local = datetime.datetime.now(tz)
     else:
@@ -4854,6 +4797,7 @@ def sky_parse_args(text, stored_tz, now_local):
         raise ValueError("`?sky` reads 1900–2100.")
     return {"local": local, "tz_name": tz_name, "sidereal": sidereal,
             "focus": focus,
+            "override": bool(override_tz or override_place),
             "utc": local.astimezone(datetime.timezone.utc)}
 
 
@@ -4871,7 +4815,8 @@ async def handle_sky(core, ctx, text: str):
         ZoneInfo(stored_tz) if stored_tz and _sky_valid_tz(stored_tz)
         else datetime.timezone.utc)
     try:
-        parsed = sky_parse_args(text or "", stored_tz, now_local)
+        parsed = await asyncio.to_thread(
+            sky_parse_args, text or "", stored_tz, now_local)
     except ValueError as e:
         return await ctx.send(str(e))
     focus = parsed["focus"]
@@ -4891,15 +4836,13 @@ async def handle_sky(core, ctx, text: str):
         return await ctx.send("⚠️ The sky could not be computed for "
                               "that moment.")
     tz_abbr = parsed["local"].strftime("%Z") or parsed["tz_name"]
-    no_location = stored is None and "tz=" not in (text or "") \
-        and "place=" not in (text or "")
-    dm_link = f"https://discord.com/channels/@me/{ctx.bot.user.id}"
+    no_location = stored is None and not parsed.get("override")
+    dm_link = f"<@{ctx.bot.user.id}>"
     block = sky_block(result, core.glyph_map, focus=focus,
                       tz_abbr=tz_abbr, no_location=no_location,
                       dm_link=dm_link)
     txt = sky_txt(result, core.glyph_map, focus=focus, tz_abbr=tz_abbr)
-    fname = re.sub(r"[^A-Za-z0-9._-]", "_",
-                   f"sky-{parsed['local']:%Y%m%d-%H%M}-{tz_abbr}.txt")
+    fname = f"sky-{parsed['local']:%Y%m%d-%H%M}.txt"
     await ctx.send(block, file=discord.File(
         io.BytesIO(txt.encode("utf-8")), filename=fname))
     # Interpretation: queued through caller's thread.
@@ -4923,28 +4866,34 @@ async def handle_sky(core, ctx, text: str):
         await ctx.send(note, file=discord.File(
             io.BytesIO(txt.encode("utf-8")), filename=fname))
         log_master(uid, username, "sky", f"sky focus={bool(focus)}",
-                   note, core.last_thread_slug, raw_response=txt,
-                   thoughts=thoughts, elapsed_s=round(elapsed, 2),
+                   _sky_redact(note, focus), core.last_thread_slug,
+                   raw_response=_sky_redact(txt, focus),
+                   thoughts=_sky_redact(thoughts, focus),
+                   elapsed_s=round(elapsed, 2),
                    tool="sky", block_chars=len(block))
         log_to_consciousness("sky (unread)", uid)
         return
     if _is_harm_refusal(raw):
         await ctx.send(raw.strip())
         log_master(uid, username, "sky", f"sky focus={bool(focus)}",
-                   raw.strip(), core.last_thread_slug, raw_response=txt,
-                   thoughts=thoughts, elapsed_s=round(elapsed, 2),
+                   _sky_redact(raw.strip(), focus),
+                   core.last_thread_slug,
+                   raw_response=_sky_redact(raw, focus),
+                   thoughts=_sky_redact(thoughts, focus),
+                   elapsed_s=round(elapsed, 2),
                    tool="sky", block_chars=len(block))
         return
     reading = fix_name_placeholder(
         format_glyph_reply(raw, core.glyph_map), username)
     await send_chunks(ctx.send, f"**Interpretation**\n{reading}")
-    _logged = block + "\n\n" + txt + "\n\n**Interpretation**\n" + reading
-    if focus:
-        _logged = _logged.replace(focus, "[focus redacted]")
+    _logged = _sky_redact(
+        block + "\n\n" + txt + "\n\n**Interpretation**\n" + reading,
+        focus)
     log_master(uid, username, "sky", f"sky focus={bool(focus)}",
                _logged,
-               core.last_thread_slug, raw_response=raw,
-               thoughts=thoughts,
+               core.last_thread_slug,
+               raw_response=_sky_redact(raw, focus),
+               thoughts=_sky_redact(thoughts, focus),
                elapsed_s=round(time.monotonic() - t0, 2),
                tool="sky", block_chars=len(block))
     log_to_consciousness("sky", uid)
@@ -4960,7 +4909,7 @@ async def handle_place(ctx, text: str):
         _SKY_PENDING_PLACE.pop(_k, None)
     uid = str(ctx.author.id)
     is_dm = isinstance(ctx.channel, discord.DMChannel)
-    dm_link = f"https://discord.com/channels/@me/{ctx.bot.user.id}"
+    dm_link = f"<@{ctx.bot.user.id}>"
     if not is_dm:
         return await ctx.send(
             f"Location is set in DM, never in a public channel: "
@@ -5004,7 +4953,7 @@ async def handle_place(ctx, text: str):
             f"Location set: {chosen['label']} · {chosen['tz']} · "
             f"{chosen['lat']}, {chosen['lon']}\nUsed for local time "
             f"in celestial readings. `?place clear` removes it.")
-    status, payload = sky_resolve_place(text)
+    status, payload = await asyncio.to_thread(sky_resolve_place, text)
     if status == "error":
         return await ctx.send(payload)
     if status == "ambiguous":
@@ -5095,7 +5044,7 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
 async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: str,
                         ritual_name: str, instruction: str, input_text: str,
                         save_dir: str, save_prefix: str,
-                        max_tokens: int = ANTHROPIC_MAX_TOKENS, username: str = ""):
+                        max_tokens: int = DEFAULT_MAX_TOKENS, username: str = ""):
     """Generic single-turn ritual — used by generate_key, collapse_key, interpret, etc.
 
     A manifest block in the reply is staged for the person's confirmation
@@ -5371,7 +5320,7 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     )
     _t0 = time.monotonic()
     response = await core.call_ai(system, [{"role": "user", "content": input_text}],
-                                 ANTHROPIC_MAX_TOKENS, user_id=user_id, username=username)
+                                 DEFAULT_MAX_TOKENS, user_id=user_id, username=username)
     _elapsed = time.monotonic() - _t0
     _thoughts, _raw = _split_thoughts(response)
     response = fix_name_placeholder(format_glyph_reply(_raw, core.glyph_map), username)
@@ -5428,7 +5377,7 @@ discord_bot = discord_commands.Bot(
     command_prefix=DEFAULT_PREFIX,
     intents=intents,
     help_command=None,
-    # Safe default (v2.0.19 draft, Gemini audit 2026-12-23): echoed
+    # Safe default (v2.0.19 draft, audit 2026-12-23): echoed
     # user text and model output can never ping @everyone/@here or
     # roles through the bot. Announcements opt back in explicitly.
     allowed_mentions=discord.AllowedMentions(
@@ -5446,7 +5395,7 @@ def _d_admin(ctx: discord_commands.Context) -> bool:
 
 
 async def _d_dl(att: discord.Attachment) -> bytes:
-    # Bounded (v2.0.19 draft, Gemini audit): 10 MB cap, 30s timeout.
+    # Bounded (v2.0.19 draft, audit): 10 MB cap, 30s timeout.
     if getattr(att, "size", 0) and att.size > 10 * 1024 * 1024:
         raise ValueError(f"attachment over 10 MB ({att.size} bytes)")
     async with aiohttp.ClientSession() as s:
@@ -6242,7 +6191,7 @@ async def d_lore_add(ctx: discord_commands.Context, *, name: str = ""):
         return await ctx.send("Only .txt files supported.")
     try:
         data = await _d_dl(att)
-        # Sanitize (v2.0.19 draft, Gemini audit 2026-12-23): the name
+        # Sanitize (v2.0.19 draft, audit 2026-12-23): the name
         # was only space-replaced, so ../<other-id>/x wrote into
         # another person's lore folder — ownership is read from the
         # folder, so that injected into their sessions. Allowlist
@@ -6559,8 +6508,6 @@ async def d_status(ctx: discord_commands.Context):
         f"Histories: {len(core.user_histories)} users | "
         f"Collab channels: {len(core.collab_channels)}\n"
         f"Local (AnythingLLM): {'✅ ' + ANYTHINGLLM_WORKSPACE if ANYTHINGLLM_API_KEY else '❌'} | "
-        f"Claude: {'✅' if ANTHROPIC_API_KEY else '❌'} | "
-        f"Gemini: {'✅' if GEMINI_API_KEY else '❌'} | "
         f"Images: {'Local SD ✅ (primary)' if LOCAL_SD_ENABLED else 'Local SD off'} / {'Cloudflare ✅ fallback' if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN else 'Cloudflare — (set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)'}\n"
         f"QRNG: ✅ ANU · LfDR · NQSN · QbitSeed · NIST · Qrypt (Atlas) + Outshift · QCi pre-generated baseline + DRAND control"
         f" + HotBits Geiger (?sscry bucket, {'key set' if HOTBITS_API_KEY else 'no key'})"
@@ -6684,8 +6631,6 @@ async def main():
         print(f"✅ AnythingLLM local: {ANYTHINGLLM_URL} / workspace '{ANYTHINGLLM_WORKSPACE}'")
     else:
         print("⚠️  No ANYTHINGLLM_API_KEY — local model disabled.")
-    if not ANTHROPIC_API_KEY and not GEMINI_API_KEY:
-        print("⚠️  No Anthropic / Gemini key — cloud fallback unavailable (local only).")
 
     print("⟐ Glyphic Cybermancy System starting on: Discord")
     await run_discord()
