@@ -10,6 +10,11 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.2.0] — Celestial tools Phase 2: natal/chart/transit (2026-12-28)
+
+- `?natal set <date> [time] <place>` in DM only: birth data taken privately, birth place a separate input from current `?place` location, never shown publicly; destination of the chart reading is the user's choice.
+- `?chart` natal chart and `?transit` current transits against the natal chart, computed deterministically with the same ephemeris and chord as `?sky`; interpretation through the caller's thread.
+
 ## [2.1.6] — Public ?place opens DM (2026-12-28)
 
 - Running `?place` in a public channel now opens a DM from the bot to the user with setup instructions, instead of relying on a profile link; falls back to the mention if DMs are closed. Nothing is stored from the public attempt.

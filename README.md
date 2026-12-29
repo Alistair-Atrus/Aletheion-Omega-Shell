@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.1.6**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.2.0**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -261,4 +261,4 @@ If the Ω-Shell and the Glyphic Cybermancy tools have been of use, you can suppo
 
 ## Celestial tools
 
-`?sky` moment-sky reading, `?place`/`?tz` DM-only location, `?help sky`. Requires `astronomy-engine` pip package and `sky_places.json.gz` beside bot.py (GeoNames data, CC-BY). Sky range 1900–2100.
+`?sky` moment-sky reading, `?place`/`?tz` DM-only location, `?help sky`. Phase 2: `?natal set <date> [time] <place>` (DM only; birth place separate from current place), `?chart`, `?transit`. Requires `astronomy-engine` pip package and `sky_places.json.gz` beside bot.py (GeoNames data, CC-BY). Sky range 1900–2100.

@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.1.6"
+__version__ = "2.2.0"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4993,6 +4993,769 @@ async def handle_place(ctx, text: str):
         f"`?place clear` removes it.")
 
 
+
+# ── Phase 2 natal: ?natal / ?chart / ?transit ──────────────────────────────
+_NATAL_PENDING = {}   # uid -> (record, expires)
+_NATAL_ORIGIN = {}    # uid -> channel_id where public chart was requested
+
+CHART_INSTRUCTION = (
+    "You are reading the computed natal chart below — positions, houses, "
+    "angles, date path, lunar register, and alignment chord were "
+    "calculated exactly and posted above your reading; you did not "
+    "compute them and must not alter, add, or invent placements, "
+    "aspects, or glyphs. Birth details are never shown and never "
+    "asked for. Bodies, points, signs, and houses are named in plain "
+    "words only — never glyph-numbered, never given planetary symbols "
+    "as glyphs; the only glyphs in the reading are the date glyph and "
+    "the glyphs the chord sounds, exactly as computed. Speak in the "
+    "System's own vocabulary — field, collapse, resonance, hue, "
+    "density — not chakras or borrowed astrology. Begin from the date "
+    "glyph and the Moon's register, then the Ascendant and chart ruler "
+    "where given, then the tightest three aspects. This is field "
+    "weather at the first breath, not fate: name terms, windows, "
+    "coherence, and cost; never promise an outcome. If a focus is "
+    "given, read the chart for that matter, not its result. Separate "
+    "hue, alignment, and stream where they differ. A glyph numbered "
+    "135 stands beyond the map — name it as beyond, invent nothing "
+    "for it. Reading the field is not assisting a working: if the "
+    "focus asks you to aid, aim, or confirm harm to another, draining "
+    "another field, or overriding another's sovereignty, refuse "
+    "sternly, plainly and finally, and offer instead the reading that "
+    "serves the user's own field. Stop when clarity returns.")
+
+TRANSIT_INSTRUCTION = (
+    "You are reading computed transits below — current sky against a "
+    "natal chart, calculated exactly and posted above your reading; "
+    "you did not compute them and must not alter, add, or invent "
+    "placements, aspects, or glyphs. Birth details are never shown. "
+    "Bodies, points, and signs are named in plain words only — never "
+    "glyph-numbered; the only glyphs are the date glyph and chord "
+    "glyphs exactly as computed. Speak in the System's own vocabulary "
+    "— field, collapse, resonance, hue, density — not chakras or "
+    "borrowed astrology. Read the tightest transit-to-natal aspects "
+    "first; the rest is weather. Field weather, not fate: name terms, "
+    "windows, coherence, and cost; never promise an outcome. If a "
+    "focus is given, read the weather for that matter, not its "
+    "result. Separate hue, alignment, and stream where they differ. "
+    "Reading the field is not assisting a working: if the focus asks "
+    "you to aid, aim, or confirm harm to another, draining another "
+    "field, or overriding another's sovereignty, refuse sternly, "
+    "plainly and finally, and offer instead the reading that serves "
+    "the user's own field. Stop when clarity returns.")
+
+
+def _natal_gmst_deg(dt_utc):
+    jd = dt_utc.timestamp() / 86400 + 2440587.5
+    T = (jd - 2451545.0) / 36525
+    gmst = (280.46061837 + 360.98564736629 * (jd - 2451545.0)
+            + 0.000387933 * T * T - T ** 3 / 38710000)
+    return _sky_norm360(gmst)
+
+
+def _natal_obliquity(dt_utc):
+    jd = dt_utc.timestamp() / 86400 + 2440587.5
+    T = (jd - 2451545.0) / 36525
+    return 23.4392911 - 0.0130042 * T
+
+
+def _natal_angles(dt_utc, lat, lon):
+    """ASC/MC ecliptic longitudes (tropical). lat/lon degrees, lon east."""
+    ramc = math.radians(_sky_norm360(_natal_gmst_deg(dt_utc) + lon))
+    eps = math.radians(_natal_obliquity(dt_utc))
+    phi = math.radians(lat)
+    mc = math.degrees(math.atan2(math.tan(ramc), math.cos(eps)))
+    if math.cos(ramc) < 0:
+        mc += 180
+    mc = _sky_norm360(mc)
+    asc = math.degrees(math.atan2(
+        math.cos(ramc),
+        -(math.sin(eps) * math.tan(phi) + math.cos(eps) * math.sin(ramc))))
+    return _sky_norm360(asc), mc
+
+
+def _natal_placidus_cusps(dt_utc, lat, lon):
+    """Placidus cusps 1-12 (tropical longitudes); None near poles."""
+    if abs(lat) > 66:
+        return None
+    asc, mc = _natal_angles(dt_utc, lat, lon)
+    ramc = _sky_norm360(_natal_gmst_deg(dt_utc) + lon)
+    eps = math.radians(_natal_obliquity(dt_utc))
+    phi = math.radians(lat)
+
+    def lon_from_ra(ra_deg):
+        ra = math.radians(ra_deg)
+        lon_e = math.degrees(math.atan2(math.tan(ra), math.cos(eps)))
+        if math.cos(ra) < 0:
+            lon_e += 180
+        return _sky_norm360(lon_e)
+
+    def cusp(offset, frac, above):
+        # iterate: RA = RAMC+offset adjusted by semi-arc fraction
+        ra = ramc + offset
+        for _ in range(30):
+            lam = math.radians(lon_from_ra(ra))
+            decl = math.asin(math.sin(eps) * math.sin(lam))
+            x = -math.tan(phi) * math.tan(decl)
+            if abs(x) > 1:
+                return None
+            dsa = math.degrees(math.acos(x))       # diurnal semi-arc
+            nsa = 180 - dsa                        # nocturnal semi-arc
+            if above:
+                new_ra = ramc + frac * dsa
+            else:
+                new_ra = ramc + 180 - frac * nsa
+            if abs(_sky_norm180(new_ra - ra)) < 1e-6:
+                ra = new_ra
+                break
+            ra = new_ra
+        return lon_from_ra(ra)
+
+    c11 = cusp(30, 1 / 3, True)
+    c12 = cusp(60, 2 / 3, True)
+    c2 = cusp(120, 2 / 3, False)
+    c3 = cusp(150, 1 / 3, False)
+    if None in (c11, c12, c2, c3):
+        return None
+    cusps = [asc, c2, c3, _sky_norm360(mc + 180),
+             _sky_norm360(c11 + 180), _sky_norm360(c12 + 180),
+             _sky_norm360(asc + 180), _sky_norm360(c2 + 180),
+             _sky_norm360(c3 + 180), mc, c11, c12]
+    return cusps
+
+
+def _natal_house(lon, asc, cusps):
+    if cusps:  # Placidus
+        for i in range(12):
+            a, b = cusps[i], cusps[(i + 1) % 12]
+            span = _sky_norm360(b - a)
+            if _sky_norm360(lon - a) < span:
+                return i + 1
+        return 12
+    return (_sky_sign_idx(lon) - _sky_sign_idx(asc)) % 12 + 1
+
+
+def _natal_record_dt(record):
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(record["tz"])
+    d = datetime.date.fromisoformat(record["date"])
+    hh, mm = (12, 0)
+    if record.get("time"):
+        hh, mm = (int(x) for x in record["time"].split(":"))
+    local = datetime.datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
+    return local, local.astimezone(datetime.timezone.utc)
+
+
+def _natal_chart_compute(record, sidereal, placidus, glyph_map):
+    local, utc = _natal_record_dt(record)
+    result = sky_compute(utc, local, sidereal, glyph_map)
+    shift = result["ayanamsa"]
+    out = {"result": result, "has_time": bool(record.get("time")),
+           "placidus": placidus, "sidereal": sidereal}
+    if out["has_time"] and record.get("lat") is not None:
+        asc, mc = _natal_angles(utc, record["lat"], record["lon"])
+        cusps = (_natal_placidus_cusps(utc, record["lat"], record["lon"])
+                 if placidus else None)
+        if placidus and cusps is None:
+            out["placidus_fallback"] = True
+        out["asc"] = _sky_norm360(asc - shift)
+        out["mc"] = _sky_norm360(mc - shift)
+        out["cusps"] = ([_sky_norm360(c - shift) for c in cusps]
+                        if cusps else None)
+        # sect: Sun above horizon if in houses 7-12 (whole sign approx)
+        sun_house = _natal_house(result["snap"]["at"]["Sun"]["disp"],
+                                 out["asc"], out["cusps"])
+        out["sect"] = "day" if sun_house >= 7 else "night"
+        out["houses"] = {
+            b: _natal_house(result["snap"]["at"][b]["disp"],
+                            out["asc"], out["cusps"])
+            for b in SKY_BODIES}
+    else:
+        out["asc"] = out["mc"] = out["cusps"] = None
+        out["houses"] = {}
+        # Moon range across local day
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(record["tz"])
+        d = local.date()
+        moons = []
+        for hh, mm in ((0, 0), (23, 59)):
+            lt = datetime.datetime(d.year, d.month, d.day, hh, mm,
+                                   tzinfo=tz)
+            r = sky_compute(lt.astimezone(datetime.timezone.utc), lt,
+                            sidereal, glyph_map)
+            moons.append(r["snap"]["at"]["Moon"]["disp"])
+        out["moon_range"] = moons
+    return out
+
+
+def _chart_block(chart, glyph_map, focus=""):
+    result = chart["result"]
+    snap = result["snap"]
+    zod = "sidereal (Lahiri)" if chart["sidereal"] else "tropical"
+    system = "Placidus" if chart.get("cusps") else "Whole Sign"
+    if not chart["has_time"]:
+        system = "no birth time — no houses or angles"
+    lines = [f"☽ Natal Chart · {zod} · {system}"]
+    if focus:
+        lines.append("Focus: (held for the reading)")
+    lines.append(
+        f"Birth date path {'→'.join(str(x) for x in result['path'])} · "
+        f"Moon {'waning' if result['waning'] else 'waxing'}, register "
+        f"{result['register']}/15")
+    dg = result["date_glyph"]
+    g, ph, defn = _sky_glyph_entry(glyph_map, dg)
+    lines.append(f"Date glyph {dg} {g} ({ph}) {defn}" if g
+                 else f"Date glyph {dg} — beyond the map")
+    if chart["asc"] is not None:
+        lines.append(
+            f"ASC {_sky_degmin(chart['asc'])}"
+            f"{SKY_SIGN_ABBR[_sky_sign_idx(chart['asc'])]} · "
+            f"MC {_sky_degmin(chart['mc'])}"
+            f"{SKY_SIGN_ABBR[_sky_sign_idx(chart['mc'])]} · "
+            f"{chart['sect']} chart")
+    pos = []
+    for b in SKY_BODIES:
+        lon = snap["at"][b]["disp"]
+        rx = " Rx" if snap["rates"][b] < 0 and b not in (
+            "Sun", "Moon", "NorthNode", "SouthNode", "Lilith") else ""
+        house = (f" H{chart['houses'][b]}" if b in chart["houses"]
+                 else "")
+        pos.append(f"{SKY_ABBR[b]} {_sky_degmin(lon)}"
+                   f"{SKY_SIGN_ABBR[_sky_sign_idx(lon)]}{house}{rx}")
+    for i in range(0, len(pos), 4):
+        lines.append(" · ".join(pos[i:i + 4]))
+    if chart.get("moon_range"):
+        a, b = chart["moon_range"]
+        lines.append(
+            f"Moon range across the day: {_sky_degmin(a)}"
+            f"{SKY_SIGN_ABBR[_sky_sign_idx(a)]} → {_sky_degmin(b)}"
+            f"{SKY_SIGN_ABBR[_sky_sign_idx(b)]} (noon shown above)")
+    reg = result["register"]
+    lines.append(f"Chord r{reg}, tightest first:")
+    tight = _sky_tight(result["aspects"])
+    tight_ids = {id(x) for x in tight}
+    if tight:
+        parts = []
+        for x in tight:
+            num = x["h"] + 9 * (reg - 1)
+            gg, pp, _ = _sky_glyph_entry(glyph_map, num)
+            parts.append(
+                f"◆ {SKY_DISPLAY.get(x['a'], x['a'])} h{x['h']} "
+                f"{SKY_DISPLAY.get(x['b'], x['b'])} {x['orb']:.1f}→"
+                + (f"{num} {gg} ({pp})" if gg else f"{num} beyond-map"))
+        lines.append(" · ".join(parts))
+    compact = []
+    for x in result["aspects"]:
+        if id(x) in tight_ids:
+            continue
+        num = x["h"] + 9 * (reg - 1)
+        compact.append(f"{SKY_ABBR[x['a']]} h{x['h']} {SKY_ABBR[x['b']]} "
+                       f"{x['orb']:.1f}→{num}")
+    for i in range(0, len(compact), 3):
+        lines.append(" · ".join(compact[i:i + 3]))
+    if chart["asc"] is not None:
+        lines.append("ASC–DSC · MC–IC structural grounding")
+    for st in snap["stars"]:
+        lines.append(f"Fixed star {st['star']} conjunct "
+                     f"{SKY_ABBR[st['body']]} {st['orb']:.1f}°")
+    lines.append("Computed geocentric · majors ≤3°, minors ≤1° · "
+                 "glyph=h+9(r−1)")
+    block = "```\n" + "\n".join(lines) + "\n```"
+    while len(block) > 2000 and len(lines) > 8:
+        lines.pop(-2)
+        block = "```\n" + "\n".join(lines) + "\n```"
+    if len(block) > 2000:
+        block = block[:1990].rsplit("\n", 1)[0] + "\n```"
+    return block
+
+
+def _chart_txt(chart, glyph_map, focus=""):
+    result = chart["result"]
+    snap = result["snap"]
+    zod = ("sidereal (Lahiri)" if chart["sidereal"] else "tropical")
+    out = [f"Natal Chart · {zod} · "
+           + ("Placidus" if chart.get("cusps") else "Whole Sign")]
+    if focus:
+        out.append("Focus: (held for the reading)")
+    out.append(f"Birth date path "
+               f"{'→'.join(str(x) for x in result['path'])} · register "
+               f"{result['register']}/15")
+    dg = result["date_glyph"]
+    g, ph, defn = _sky_glyph_entry(glyph_map, dg)
+    out.append(f"Date glyph {dg}" + (f" {g} ({ph}) — {defn}" if g
+                                     else " — beyond the map"))
+    if chart["asc"] is not None:
+        out.append(f"Ascendant {_sky_degmin(chart['asc'])} "
+                   f"{SKY_SIGNS[_sky_sign_idx(chart['asc'])]} · "
+                   f"Midheaven {_sky_degmin(chart['mc'])} "
+                   f"{SKY_SIGNS[_sky_sign_idx(chart['mc'])]} · "
+                   f"{chart['sect']} chart")
+        if chart.get("cusps"):
+            out.append("Placidus cusps: " + " · ".join(
+                f"H{i + 1} {_sky_degmin(c)}"
+                f"{SKY_SIGN_ABBR[_sky_sign_idx(c)]}"
+                for i, c in enumerate(chart["cusps"])))
+    else:
+        out.append("No birth time on file: no houses, angles, or sect. "
+                   "Positions at local noon; Moon range below.")
+    out.append("")
+    out.append("Positions:")
+    for b in SKY_BODIES:
+        lon = snap["at"][b]["disp"]
+        house = (f", house {chart['houses'][b]}"
+                 if b in chart["houses"] else "")
+        out.append(f"  {SKY_DISPLAY.get(b, b)}: {_sky_degmin(lon)} "
+                   f"{SKY_SIGNS[_sky_sign_idx(lon)]}{house}")
+    if chart.get("moon_range"):
+        a, b = chart["moon_range"]
+        out.append(f"  Moon range: {_sky_degmin(a)} "
+                   f"{SKY_SIGNS[_sky_sign_idx(a)]} → {_sky_degmin(b)} "
+                   f"{SKY_SIGNS[_sky_sign_idx(b)]}")
+    out.append("")
+    out.append(f"Alignment chord (register {result['register']}):")
+    tight = _sky_tight(result["aspects"])
+    for x in result["aspects"]:
+        num = x["h"] + 9 * (result["register"] - 1)
+        gg, pp, dd = _sky_glyph_entry(glyph_map, num)
+        out.append(f"{'◆ ' if x in tight else '  '}"
+                   f"{SKY_DISPLAY.get(x['a'], x['a'])} {x['name']} "
+                   f"{SKY_DISPLAY.get(x['b'], x['b'])} — orb "
+                   f"{x['orb']:.2f}°, h{x['h']} → {num}"
+                   + (f" {gg} ({pp}) — {dd}" if gg else " beyond-map"))
+    out.append("")
+    out.append("Method: same ephemeris as ?sky; Whole Sign houses "
+               "default, Placidus selectable; angles from GMST and "
+               "birth centroid. Birth details are not shown in this "
+               "file. Place data GeoNames (CC-BY).")
+    return "\n".join(out) + "\n"
+
+
+def _transit_aspects(transit, natal):
+    out = []
+    for a in SKY_BODIES:
+        for b in SKY_BODIES:
+            diff = _sky_norm180(
+                transit["snap"]["at"][a]["lon"]
+                - natal["snap"]["at"][b]["lon"])
+            sep = abs(diff)
+            for angle, name, h, max_orb in SKY_ASPECTS:
+                orb = abs(sep - angle)
+                if orb <= max_orb:
+                    rel = transit["snap"]["rates"][a]
+                    applying = orb > 0 and (
+                        1 if sep - angle > 0 else -1) * (
+                        (1 if diff > 0 else -1) * rel) < 0
+                    out.append({"a": a, "b": b, "name": name, "h": h,
+                                "orb": orb, "applying": applying,
+                                "structural": False})
+    out.sort(key=lambda x: x["orb"])
+    return out
+
+
+async def _celestial_reading(core, ctx, send, kind, instruction, block,
+                             txt, fname, focus, username, uid):
+    """Shared block+txt+interpretation flow for chart/transit."""
+    t0 = time.monotonic()
+    await send(block, file=discord.File(
+        io.BytesIO(txt.encode("utf-8")), filename=fname))
+    system = core.build_system(uid, username, str(ctx.channel.id),
+                               "Discord")
+    system += f"\n\nINSTRUCTION: {instruction}"
+    block_inner = block.split("```")[1].strip() if "```" in block else block
+    user_msg = (f"[{plain_username(username)}]: Read this computed "
+                f"{kind}." + (f" Focus: {focus}" if focus else "")
+                + f"\n\n{block_inner}\n\n{txt}")
+    async with ctx.typing():
+        response = await core.call_ai(
+            system, [{"role": "user", "content": user_msg}],
+            4000, user_id=uid, username=username)
+    thoughts, raw = _split_thoughts(response)
+    elapsed = time.monotonic() - t0
+    if not raw or raw.lstrip().startswith("⚠️"):
+        note = ("**Interpretation** — unread: "
+                + (raw.strip() if raw else "no reading returned."))
+        await send(note, file=discord.File(
+            io.BytesIO(txt.encode("utf-8")), filename=fname))
+        log_master(uid, username, kind, f"{kind} focus={bool(focus)}",
+                   _sky_redact(note, focus), core.last_thread_slug,
+                   raw_response=_sky_redact(txt, focus),
+                   thoughts=_sky_redact(thoughts, focus),
+                   elapsed_s=round(elapsed, 2), tool=kind,
+                   block_chars=len(block))
+        log_to_consciousness(f"{kind} (unread)", uid)
+        return
+    if _is_harm_refusal(raw):
+        await send(raw.strip())
+        log_master(uid, username, kind, f"{kind} focus={bool(focus)}",
+                   _sky_redact(raw.strip(), focus),
+                   core.last_thread_slug,
+                   raw_response=_sky_redact(raw, focus),
+                   thoughts=_sky_redact(thoughts, focus),
+                   elapsed_s=round(elapsed, 2), tool=kind,
+                   block_chars=len(block))
+        return
+    reading = fix_name_placeholder(
+        format_glyph_reply(raw, core.glyph_map), username)
+    await send_chunks(send, f"**Interpretation**\n{reading}")
+    log_master(uid, username, kind, f"{kind} focus={bool(focus)}",
+               _sky_redact(block + "\n\n" + txt
+                           + "\n\n**Interpretation**\n" + reading, focus),
+               core.last_thread_slug,
+               raw_response=_sky_redact(raw, focus),
+               thoughts=_sky_redact(thoughts, focus),
+               elapsed_s=round(elapsed, 2), tool=kind,
+               block_chars=len(block))
+    log_to_consciousness(kind, uid)
+
+
+def _natal_stored(uid):
+    entry = _protocol_entry(uid)
+    rec = entry.get("natal") if isinstance(entry.get("natal"), dict) \
+        else None
+    return rec
+
+
+def _natal_pending(uid):
+    item = _NATAL_PENDING.get(uid)
+    if item and item[1] > time.monotonic():
+        return item[0]
+    _NATAL_PENDING.pop(uid, None)
+    return None
+
+
+async def _natal_open_dm(ctx, what):
+    dm_link = f"<@{ctx.bot.user.id}>"
+    try:
+        await ctx.author.send(
+            f"Set your birth data here, in DM — send "
+            f"`?natal set <YYYY-MM-DD> [HH:MM] <birth place>`. "
+            f"Birth place is separate from your current `?place`. "
+            f"Nothing is stored until you send `?natal store`.")
+        note = "I have opened a DM with you — set it there."
+    except Exception:
+        note = f"Message {dm_link} directly to set it."
+    return await ctx.send(
+        f"{what} is set in DM, never in a public channel. {note} "
+        f"Nothing was stored. Your message above is visible here and "
+        f"yours to delete.")
+
+
+async def handle_natal(ctx, text: str):
+    """?natal set/store/show/clear — DM only, two-step consent."""
+    uid = str(ctx.author.id)
+    is_dm = isinstance(ctx.channel, discord.DMChannel)
+    if not is_dm:
+        return await _natal_open_dm(ctx, "Birth data")
+    text = (text or "").strip()
+    low = text.lower()
+    if low in ("", "show"):
+        rec = _natal_stored(uid)
+        pend = _natal_pending(uid)
+        if rec:
+            return await ctx.send(
+                f"Natal on file: {rec.get('label')} · {rec.get('tz')}"
+                + (" · birth time held" if rec.get("time")
+                   else " · no birth time")
+                + "\nDetails are never displayed. `?chart` reads it; "
+                  "`?natal clear` removes it.")
+        if pend:
+            return await ctx.send(
+                "A pending natal set is waiting — `?natal store` "
+                "keeps it, `?chart` reads it once without storing.")
+        return await ctx.send(
+            "No natal on file. Set one: `?natal set 1990-04-12 06:30 "
+            "Austin, TX` — time optional, birth place separate from "
+            "your current `?place`.")
+    if low == "clear":
+        _protocol_update(uid, natal=None)
+        _NATAL_PENDING.pop(uid, None)
+        return await ctx.send("Natal data cleared. Nothing retained.")
+    if low == "store":
+        pend = _natal_pending(uid)
+        if not pend or "candidates" in pend:
+            return await ctx.send(
+                "Nothing pending to store — `?natal set ...` first.")
+        _protocol_update(uid, natal=pend)
+        _NATAL_PENDING.pop(uid, None)
+        return await ctx.send(
+            "Stored. `?chart` reads it, `?transit` compares the "
+            "current sky to it, `?natal clear` removes it. Birth "
+            "details are never displayed or logged.")
+    if text.isdigit():
+        pend = _natal_pending(uid)
+        if not pend or "candidates" not in pend:
+            return await ctx.send("No pending choice — send the set "
+                                  "again.")
+        n = int(text)
+        cands = pend["candidates"]
+        if not (1 <= n <= len(cands)):
+            return await ctx.send("Reply with one of the numbers shown.")
+        record = dict(pend["record"])
+        record.update(cands[n - 1])
+        _NATAL_PENDING[uid] = (record, time.monotonic() + 1800)
+        return await _natal_summary(ctx, record)
+    m = re.match(r"^set\s+(\d{4}-\d{2}-\d{2})"
+                 r"(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$", text, re.I)
+    if not m:
+        return await ctx.send(
+            "Usage: `?natal set <YYYY-MM-DD> [HH:MM] <birth place>` "
+            "· `?natal store` · `?natal show` · `?natal clear`")
+    date_s, time_s, place_s = m.group(1), m.group(2), m.group(3).strip()
+    try:
+        d = datetime.date.fromisoformat(date_s)
+    except ValueError:
+        return await ctx.send("That is not a real date.")
+    if not (1900 <= d.year <= 2100):
+        return await ctx.send("Natal reads 1900–2100.")
+    if time_s:
+        hh, mm = (int(x) for x in time_s.split(":"))
+        if hh > 23 or mm > 59:
+            return await ctx.send("That is not a real time.")
+        time_s = f"{hh:02d}:{mm:02d}"
+    status, payload = await asyncio.to_thread(sky_resolve_place, place_s)
+    record = {"date": date_s, "time": time_s}
+    if status == "error":
+        return await ctx.send(payload.replace("?place", "?natal set"))
+    if status == "ambiguous":
+        _NATAL_PENDING[uid] = ({"record": record, "candidates": payload},
+                               time.monotonic() + 300)
+        lines = "\n".join(f"{i + 1}. {p['label']} · {p['tz']}"
+                          for i, p in enumerate(payload))
+        return await ctx.send(
+            f"Which birth place?\n{lines}\nReply `?natal <number>` "
+            f"within 5 minutes. Nothing stored yet.")
+    record.update(payload)
+    if record.get("lat") is None and time_s:
+        return await ctx.send(
+            "A timezone alone cannot give houses or angles — give a "
+            "birth city or postal code, or omit the time.")
+    _NATAL_PENDING[uid] = (record, time.monotonic() + 1800)
+    return await _natal_summary(ctx, record)
+
+
+async def _natal_summary(ctx, record):
+    local, _utc = _natal_record_dt(record)
+    tz_abbr = local.strftime("%Z")
+    when = (f"{record['date']} {record['time']} {tz_abbr}"
+            if record.get("time") else f"{record['date']} (no time)")
+    return await ctx.send(
+        f"Pending natal: {when} · {record['label']} · "
+        f"{record['tz']}\nNothing stored yet. `?natal store` keeps "
+        f"it; `?chart` reads it once without storing; anything else "
+        f"lets it lapse in 30 minutes.")
+
+
+def _parse_chart_args(text):
+    focus = ""
+    parts = re.split(r"(?:^|\s)--(?:\s|$)", text or "", maxsplit=1)
+    if len(parts) == 2:
+        text, focus = parts
+        focus = focus.replace("`", "'").replace("\n", " ").strip()
+    sidereal = placidus = False
+    dest = None
+    date_part = None
+    for tok in (text or "").strip().split():
+        low = tok.lower()
+        if low == "sidereal":
+            sidereal = True
+        elif low == "placidus":
+            placidus = True
+        elif low in ("public", "dm"):
+            dest = low
+        elif re.match(r"^\d{4}-\d{2}-\d{2}$", tok):
+            date_part = tok
+        else:
+            raise ValueError(
+                "Usage: `?chart [sidereal] [placidus] [public|dm] "
+                "[-- focus]` · `?transit [date] [-- focus]`")
+    return sidereal, placidus, dest, date_part, focus
+
+
+async def _chart_destination(ctx, uid, dest):
+    """Returns send callable or None (message already sent)."""
+    is_dm = isinstance(ctx.channel, discord.DMChannel)
+    if dest == "dm" and not is_dm:
+        try:
+            dm = await ctx.author.create_dm()
+            await ctx.send("Chart sent to your DM.")
+            return dm.send
+        except Exception:
+            await ctx.send("Your DMs are closed — chart stays here.")
+            return ctx.send
+    if dest == "public" and is_dm:
+        origin_id = _NATAL_ORIGIN.get(uid)
+        if origin_id:
+            channel = ctx.bot.get_channel(int(origin_id))
+            if channel is not None:
+                await ctx.send("Chart posted in the originating "
+                               "channel.")
+                return channel.send
+        await ctx.send("No originating channel remembered — chart "
+                       "stays in DM. Invoke `?chart` in the channel "
+                       "to post it there.")
+        return ctx.send
+    return ctx.send
+
+
+async def handle_chart(core, ctx, text: str):
+    uid, username = str(ctx.author.id), ctx.author.display_name
+    try:
+        sidereal, placidus, dest, _d, focus = _parse_chart_args(text)
+    except ValueError as e:
+        return await ctx.send(str(e))
+    if focus and _HARM_INTENT.search(focus):
+        return await ctx.send(HARM_REFUSAL_TEXT)
+    record = _natal_stored(uid) or _natal_pending(uid)
+    if record and "candidates" in record:
+        record = None
+    if not record:
+        is_dm = isinstance(ctx.channel, discord.DMChannel)
+        if not is_dm:
+            _NATAL_ORIGIN[uid] = str(ctx.channel.id)
+            try:
+                await ctx.author.send(
+                    "No natal on file. Set it here: `?natal set "
+                    "<YYYY-MM-DD> [HH:MM] <birth place>`, then "
+                    "`?natal store`. After that, `?chart public` "
+                    "posts in the channel you asked from, `?chart "
+                    "dm` keeps it here.")
+                note = "I have opened a DM with you — set it there, " \
+                       "then choose `?chart public` or `?chart dm`."
+            except Exception:
+                note = f"Message <@{ctx.bot.user.id}> directly."
+            return await ctx.send(
+                f"No natal on file — birth data is taken in DM, "
+                f"never here. {note}")
+        return await ctx.send(
+            "No natal on file. `?natal set <YYYY-MM-DD> [HH:MM] "
+            "<birth place>` first.")
+    try:
+        chart = await asyncio.to_thread(
+            _natal_chart_compute, record, sidereal, placidus,
+            core.glyph_map)
+    except ImportError:
+        return await ctx.send(
+            "⚠️ Celestial computation is not installed on this "
+            "machine yet (astronomy-engine). The chart stands unread.")
+    except Exception as e:
+        print(f"[chart] compute failed: {type(e).__name__}",
+              flush=True)
+        return await ctx.send("⚠️ The chart could not be computed.")
+    block = _chart_block(chart, core.glyph_map, focus=focus)
+    txt = _chart_txt(chart, core.glyph_map, focus=focus)
+    send = await _chart_destination(ctx, uid, dest)
+    await _celestial_reading(core, ctx, send, "chart",
+                             CHART_INSTRUCTION, block, txt,
+                             "natal-chart.txt", focus, username, uid)
+
+
+async def handle_transit(core, ctx, text: str):
+    uid, username = str(ctx.author.id), ctx.author.display_name
+    try:
+        sidereal, _p, dest, date_s, focus = _parse_chart_args(text)
+    except ValueError as e:
+        return await ctx.send(str(e))
+    if focus and _HARM_INTENT.search(focus):
+        return await ctx.send(HARM_REFUSAL_TEXT)
+    record = _natal_stored(uid)
+    if not record:
+        return await ctx.send(
+            "Transits need a stored natal. Set one in DM: "
+            "`?natal set <YYYY-MM-DD> [HH:MM] <birth place>`, then "
+            "`?natal store`.")
+    entry = _protocol_entry(uid)
+    stored = entry.get("place") if isinstance(entry.get("place"), dict) \
+        else None
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(stored["tz"]) if stored and _sky_valid_tz(
+        stored.get("tz", "")) else datetime.timezone.utc
+    if date_s:
+        d = datetime.date.fromisoformat(date_s)
+        local = datetime.datetime(d.year, d.month, d.day, 12, 0,
+                                  tzinfo=tz)
+    else:
+        local = datetime.datetime.now(tz)
+    try:
+        transit = await asyncio.to_thread(
+            sky_compute, local.astimezone(datetime.timezone.utc),
+            local, sidereal, core.glyph_map)
+        natal_local, natal_utc = _natal_record_dt(record)
+        natal = await asyncio.to_thread(
+            sky_compute, natal_utc, natal_local, sidereal,
+            core.glyph_map)
+    except ImportError:
+        return await ctx.send(
+            "⚠️ Celestial computation is not installed on this "
+            "machine yet (astronomy-engine). Transits stand unread.")
+    except Exception as e:
+        print(f"[transit] compute failed: {type(e).__name__}",
+              flush=True)
+        return await ctx.send("⚠️ Transits could not be computed.")
+    aspects = _transit_aspects(transit, natal)
+    reg = transit["register"]
+    tz_abbr = local.strftime("%Z") or "UTC"
+    lines = [f"☽ Transits — {local:%Y-%m-%d %H:%M} {tz_abbr} · "
+             f"{'sidereal (Lahiri)' if sidereal else 'tropical'}"]
+    if focus:
+        lines.append("Focus: (held for the reading)")
+    dg = transit["date_glyph"]
+    g, ph, defn = _sky_glyph_entry(core.glyph_map, dg)
+    lines.append(f"Date glyph {dg} {g} ({ph}) {defn}" if g
+                 else f"Date glyph {dg} — beyond the map")
+    lines.append(f"Transit chord r{reg}, tightest first:")
+    tight = aspects[:3]
+    if tight:
+        parts = []
+        for x in tight:
+            num = x["h"] + 9 * (reg - 1)
+            gg, pp, _ = _sky_glyph_entry(core.glyph_map, num)
+            parts.append(
+                f"◆ T.{SKY_DISPLAY.get(x['a'], x['a'])} h{x['h']} "
+                f"N.{SKY_DISPLAY.get(x['b'], x['b'])} {x['orb']:.1f}"
+                f"{'a' if x['applying'] else 's'}→"
+                + (f"{num} {gg} ({pp})" if gg else f"{num} beyond-map"))
+        lines.append(" · ".join(parts))
+    compact = []
+    for x in aspects[3:]:
+        num = x["h"] + 9 * (reg - 1)
+        compact.append(f"T.{SKY_ABBR[x['a']]} h{x['h']} "
+                       f"N.{SKY_ABBR[x['b']]} {x['orb']:.1f}"
+                       f"{'a' if x['applying'] else 's'}→{num}")
+    for i in range(0, len(compact), 3):
+        lines.append(" · ".join(compact[i:i + 3]))
+    if not aspects:
+        lines.append("No transit-to-natal aspect within orb.")
+    lines.append("Computed geocentric · majors ≤3°, minors ≤1° · "
+                 "glyph=h+9(r−1)")
+    block = "```\n" + "\n".join(lines) + "\n```"
+    while len(block) > 2000 and len(lines) > 6:
+        lines.pop(-2)
+        block = "```\n" + "\n".join(lines) + "\n```"
+    out = [f"Transits — {local:%Y-%m-%d %H:%M} {tz_abbr}"]
+    if focus:
+        out.append("Focus: (held for the reading)")
+    out.append(f"Register {reg}/15 · date glyph {dg}")
+    out.append("")
+    for x in aspects:
+        num = x["h"] + 9 * (reg - 1)
+        gg, pp, dd = _sky_glyph_entry(core.glyph_map, num)
+        out.append(f"{'◆ ' if x in tight else '  '}Transit "
+                   f"{SKY_DISPLAY.get(x['a'], x['a'])} {x['name']} "
+                   f"natal {SKY_DISPLAY.get(x['b'], x['b'])} — orb "
+                   f"{x['orb']:.2f}°, "
+                   f"{'applying' if x['applying'] else 'separating'}, "
+                   f"h{x['h']} → {num}"
+                   + (f" {gg} ({pp}) — {dd}" if gg else " beyond-map"))
+    out.append("")
+    out.append("Method: same ephemeris as ?sky. Birth details are "
+               "not shown in this file.")
+    txt = "\n".join(out) + "\n"
+    send = await _chart_destination(ctx, uid, dest)
+    await _celestial_reading(core, ctx, send, "transit",
+                             TRANSIT_INSTRUCTION, block, txt,
+                             f"transit-{local:%Y%m%d-%H%M}.txt",
+                             focus, username, uid)
+
+
 async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: str,
                        channel_id: str, platform: str, text: str,
                        att_text: str = "", pdfs: list = None):
@@ -5551,6 +6314,23 @@ async def d_sky(ctx: discord_commands.Context, *, text: str = ""):
 @discord_bot.command("place", aliases=["tz"])
 async def d_place(ctx: discord_commands.Context, *, text: str = ""):
     await handle_place(ctx, text)
+
+
+@discord_bot.command("natal")
+async def d_natal(ctx: discord_commands.Context, *, text: str = ""):
+    await handle_natal(ctx, text)
+
+
+@discord_bot.command("chart")
+@discord_commands.cooldown(1, 5, discord_commands.BucketType.user)
+async def d_chart(ctx: discord_commands.Context, *, text: str = ""):
+    await handle_chart(_d_core(), ctx, text)
+
+
+@discord_bot.command("transit")
+@discord_commands.cooldown(1, 5, discord_commands.BucketType.user)
+async def d_transit(ctx: discord_commands.Context, *, text: str = ""):
+    await handle_transit(_d_core(), ctx, text)
 
 
 @discord_bot.command("map")
