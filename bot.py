@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.5"
+__version__ = "2.2.6"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4690,33 +4690,51 @@ def sky_resolve_place(text):
         data = _sky_places()
     except Exception:
         return "error", "Place data is not installed on this machine yet."
-    parts = [p.strip() for p in text.split(",")]
     def _fold(x):
         return "".join(ch for ch in unicodedata.normalize("NFKD", x)
                        if not unicodedata.combining(ch)).lower()
-    city = _fold(parts[0])
-    qualifier = parts[1].lower() if len(parts) > 1 else ""
-    matches = []
-    for c in data["cities"]:
-        if _fold(c[0]) != city:
-            continue
-        if qualifier and qualifier not in (
-                c[1].lower(), c[2].lower()):
-            # qualifier may be country name; match code or region only,
-            # country names resolved via common aliases below
-            if _SKY_COUNTRY_ALIASES.get(qualifier) != c[1]:
-                continue
-        matches.append(c)
-    if not matches:
-        # Small places below the city threshold live in postal data:
-        # match place name, honouring country/region qualifier.
-        seen_p = set()
+    # Candidate (city, qualifier) splits. Comma form is explicit.
+    # Space form: "engelberg switzerland" / "Paris Texas" — trailing
+    # country/region words split off as qualifier. Known-qualifier
+    # splits first, then the whole string (multiword city names like
+    # New York), then unknown trailing-word splits.
+    if "," in text:
+        parts = [p.strip() for p in text.split(",") if p.strip()]
+        candidates = [(parts[0], parts[1] if len(parts) > 1 else "")]
+    else:
+        words = text.split()
+        splits = []
+        for n in (2, 1):
+            if len(words) > n:
+                splits.append((" ".join(words[:-n]),
+                               " ".join(words[-n:])))
+        known = [c for c in splits
+                 if _fold(c[1]) in _SKY_COUNTRY_ALIASES
+                 or _fold(c[1]) in _SKY_REGION_ALIASES
+                 or re.fullmatch(r"[A-Za-z]{2,3}", c[1])]
+        candidates = known + [(text, "")] + \
+            [c for c in splits if c not in known]
+
+    def _qual_ok(qualifier, country, region):
+        if not qualifier:
+            return True
+        q = _fold(qualifier)
+        if q in (country.lower(), _fold(region)):
+            return True
+        return (_SKY_COUNTRY_ALIASES.get(q) == country
+                or _SKY_REGION_ALIASES.get(q) == region)
+
+    def _city_matches(city, qualifier):
+        out = []
+        for c in data["cities"]:
+            if _fold(c[0]) == city and _qual_ok(qualifier, c[1], c[2]):
+                out.append(c)
+        return out
+
+    def _postal_matches(city, qualifier):
+        out, seen_p = [], set()
         for f in data["_postal"].values():
-            if _fold(f[5]) != city:
-                continue
-            if qualifier and qualifier not in (
-                    f[0].lower(), f[6].lower()) and \
-                    _SKY_COUNTRY_ALIASES.get(qualifier) != f[0]:
+            if _fold(f[5]) != city or not _qual_ok(qualifier, f[0], f[6]):
                 continue
             key = (f[5], f[0], f[6],
                    round(float(f[2]), 1), round(float(f[3]), 1))
@@ -4727,8 +4745,21 @@ def sky_resolve_place(text):
                 tz_val = data["tzs"][int(f[4])]
             except Exception:
                 continue
-            matches.append([f[5], f[0], f[6], float(f[2]),
-                            float(f[3]), tz_val, 0])
+            out.append([f[5], f[0], f[6], float(f[2]),
+                        float(f[3]), tz_val, 0])
+        return out
+
+    matches = []
+    for cand_city, cand_qual in candidates:
+        matches = _city_matches(_fold(cand_city), cand_qual)
+        if matches:
+            break
+    if not matches:
+        # Small places below the city threshold live in postal data.
+        for cand_city, cand_qual in candidates:
+            matches = _postal_matches(_fold(cand_city), cand_qual)
+            if matches:
+                break
     if not matches:
         return "error", "That place was not found. Try `?place <city, region>`, `?place <country> <postal>`, or a timezone like `?place America/Chicago`."
     matches.sort(key=lambda c: -c[6])
@@ -4762,6 +4793,26 @@ _SKY_COUNTRY_ALIASES = {
     "south korea": "KR", "korea": "KR", "indonesia": "ID",
     "philippines": "PH", "thailand": "TH", "vietnam": "VN",
     "united states": "US", "usa": "US", "america": "US"}
+
+_SKY_REGION_ALIASES = {
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR",
+    "california": "CA", "colorado": "CO", "connecticut": "CT",
+    "delaware": "DE", "florida": "FL", "georgia": "GA", "hawaii": "HI",
+    "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME",
+    "maryland": "MD", "massachusetts": "MA", "michigan": "MI",
+    "minnesota": "MN", "mississippi": "MS", "missouri": "MO",
+    "montana": "MT", "nebraska": "NE", "nevada": "NV",
+    "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM",
+    "new york": "NY", "north carolina": "NC", "north dakota": "ND",
+    "ohio": "OH", "oklahoma": "OK", "oregon": "OR",
+    "pennsylvania": "PA", "rhode island": "RI",
+    "south carolina": "SC", "south dakota": "SD", "tennessee": "TN",
+    "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA",
+    "washington": "WA", "west virginia": "WV", "wisconsin": "WI",
+    "wyoming": "WY", "ontario": "ON", "quebec": "QC",
+    "british columbia": "BC", "alberta": "AB", "manitoba": "MB",
+    "saskatchewan": "SK", "nova scotia": "NS", "new brunswick": "NB"}
 
 
 def _parse_clock(hh, mm, meridiem=None):
