@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.3"
+__version__ = "2.2.4"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -5454,11 +5454,12 @@ async def _natal_open_dm(ctx, what):
 
 
 async def handle_natal(ctx, text: str):
-    """?natal set/store/show/clear — DM only, two-step consent."""
+    """?natal set/store/show/clear — DM or public, two-step consent."""
     uid = str(ctx.author.id)
     is_dm = isinstance(ctx.channel, discord.DMChannel)
-    if not is_dm:
-        return await _natal_open_dm(ctx, "Birth data")
+    public_note = ("" if is_dm else
+        "\nYour birth details above are visible in this channel "
+        "and yours to delete; DM works too if you prefer.")
     text = (text or "").strip()
     low = text.lower()
     if low in ("", "show"):
@@ -5506,7 +5507,7 @@ async def handle_natal(ctx, text: str):
         record = dict(pend["record"])
         record.update(cands[n - 1])
         _NATAL_PENDING[uid] = (record, time.monotonic() + 1800)
-        return await _natal_summary(ctx, record)
+        return await _natal_summary(ctx, record, public_note)
     m = re.match(r"^set\s+(\d{4}-\d{2}-\d{2})"
                  r"(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$", text, re.I)
     if not m:
@@ -5543,10 +5544,10 @@ async def handle_natal(ctx, text: str):
             "A timezone alone cannot give houses or angles — give a "
             "birth city or postal code, or omit the time.")
     _NATAL_PENDING[uid] = (record, time.monotonic() + 1800)
-    return await _natal_summary(ctx, record)
+    return await _natal_summary(ctx, record, public_note)
 
 
-async def _natal_summary(ctx, record):
+async def _natal_summary(ctx, record, public_note=""):
     local, _utc = _natal_record_dt(record)
     tz_abbr = local.strftime("%Z")
     when = (f"{record['date']} {record['time']} {tz_abbr}"
@@ -5555,7 +5556,7 @@ async def _natal_summary(ctx, record):
         f"Pending natal: {when} · {record['label']} · "
         f"{record['tz']}\nNothing stored yet. `?natal store` keeps "
         f"it; `?chart` reads it once without storing; anything else "
-        f"lets it lapse in 30 minutes.")
+        f"lets it lapse in 30 minutes." + public_note)
 
 
 def _parse_chart_args(text):
@@ -6301,7 +6302,7 @@ place/timezone; stores nothing.
 `?place <country> <postal>` / `?place <city, region>` — Set your
 location (DM only). `?place show` · `?place clear`
 `?natal set <YYYY-MM-DD> [HH:MM] <birth place>` — Birth data
-(DM only, separate from current place);
+(DM or public, your choice; separate from current place);
 `?natal store` keeps it, `?natal show` · `?natal clear`
 `?chart [sidereal] [placidus] [-- focus]` — Natal chart reading.
 No natal on file: details are taken in DM, then you choose
