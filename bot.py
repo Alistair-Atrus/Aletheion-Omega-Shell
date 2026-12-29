@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.1"
+__version__ = "2.2.2"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4508,7 +4508,7 @@ def sky_block(result, glyph_map, focus="", tz_abbr="UTC",
     if len(block) > 2000:  # drop footer
         lines = lines[:-1]; block = _render(lines)
     truncated = False
-    while len(block) > 2000 and len(lines) > 8:
+    while len(block) > 1900 and len(lines) > 8:
         # drop compact chord tail lines (keep header/positions/tight)
         lines.pop(-2 if lines[-1].startswith("Fixed star") else -1)
         truncated = True
@@ -4516,12 +4516,12 @@ def sky_block(result, glyph_map, focus="", tz_abbr="UTC",
     if truncated:
         lines.append("… chord truncated — full chord in attachment")
         block = _render(lines)
-        while len(block) > 2000 and len(lines) > 9:
+        while len(block) > 1900 and len(lines) > 9:
             lines.pop(-3 if lines[-2].startswith("Fixed star") else -2)
             block = _render(lines)
-    if len(block) > 2000:  # final clamp, never crash
-        block = block[:1990].rsplit("\n", 1)[0] + "\n```" + suffix
-        block = block[:2000]
+    if len(block) > 1900:  # final clamp, never crash
+        block = block[:1890].rsplit("\n", 1)[0] + "\n```" + suffix
+        block = block[:1900]
     return block
 
 
@@ -4870,7 +4870,8 @@ async def handle_sky(core, ctx, text: str):
     if not raw or raw.lstrip().startswith("⚠️"):
         note = ("**Interpretation** — unread: "
                 + (raw.strip() if raw else "no reading returned."))
-        await ctx.send(note, file=discord.File(
+        await send_chunks(ctx.send, note)
+        await ctx.send(file=discord.File(
             io.BytesIO(txt.encode("utf-8")), filename=fname))
         log_master(uid, username, "sky", f"sky focus={bool(focus)}",
                    _sky_redact(note, focus), core.last_thread_slug,
@@ -4881,7 +4882,7 @@ async def handle_sky(core, ctx, text: str):
         log_to_consciousness("sky (unread)", uid)
         return
     if _is_harm_refusal(raw):
-        await ctx.send(raw.strip())
+        await send_chunks(ctx.send, raw.strip())
         log_master(uid, username, "sky", f"sky focus={bool(focus)}",
                    _sky_redact(raw.strip(), focus),
                    core.last_thread_slug,
@@ -5260,11 +5261,11 @@ def _chart_block(chart, glyph_map, focus=""):
     lines.append("Computed geocentric · majors ≤3°, minors ≤1° · "
                  "glyph=h+9(r−1)")
     block = "```\n" + "\n".join(lines) + "\n```"
-    while len(block) > 2000 and len(lines) > 8:
+    while len(block) > 1900 and len(lines) > 8:
         lines.pop(-2)
         block = "```\n" + "\n".join(lines) + "\n```"
-    if len(block) > 2000:
-        block = block[:1990].rsplit("\n", 1)[0] + "\n```"
+    if len(block) > 1900:
+        block = block[:1890].rsplit("\n", 1)[0] + "\n```"
     return block
 
 
@@ -5373,7 +5374,8 @@ async def _celestial_reading(core, ctx, send, kind, instruction, block,
     if not raw or raw.lstrip().startswith("⚠️"):
         note = ("**Interpretation** — unread: "
                 + (raw.strip() if raw else "no reading returned."))
-        await send(note, file=discord.File(
+        await send_chunks(send, note)
+        await send(file=discord.File(
             io.BytesIO(txt.encode("utf-8")), filename=fname))
         log_master(uid, username, kind, f"{kind} focus={bool(focus)}",
                    _sky_redact(note, focus), core.last_thread_slug,
@@ -5384,7 +5386,7 @@ async def _celestial_reading(core, ctx, send, kind, instruction, block,
         log_to_consciousness(f"{kind} (unread)", uid)
         return
     if _is_harm_refusal(raw):
-        await send(raw.strip())
+        await send_chunks(send, raw.strip())
         log_master(uid, username, kind, f"{kind} focus={bool(focus)}",
                    _sky_redact(raw.strip(), focus),
                    core.last_thread_slug,
@@ -5727,9 +5729,11 @@ async def handle_transit(core, ctx, text: str):
     lines.append("Computed geocentric · majors ≤3°, minors ≤1° · "
                  "glyph=h+9(r−1)")
     block = "```\n" + "\n".join(lines) + "\n```"
-    while len(block) > 2000 and len(lines) > 6:
+    while len(block) > 1900 and len(lines) > 6:
         lines.pop(-2)
         block = "```\n" + "\n".join(lines) + "\n```"
+    if len(block) > 1900:
+        block = block[:1890].rsplit("\n", 1)[0] + "\n```"
     out = [f"Transits — {local:%Y-%m-%d %H:%M} {tz_abbr}"]
     if focus:
         out.append("Focus: (held for the reading)")

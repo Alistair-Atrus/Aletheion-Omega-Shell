@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## 2.2.2
+
+- Celestial send paths bounded to 1900 characters or fewer, so chart/sky/transit blocks and interpretations never exceed Discord's message limit.
+
 ## [2.2.1] - 2026-12-28
 
 - Help page shows exact natal format: `?natal set YYYY-MM-DD [HH:MM] <birth place>` in DM.
