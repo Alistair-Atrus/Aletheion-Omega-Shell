@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.7"
+__version__ = "2.2.8"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -219,6 +219,15 @@ THREADS_FILE                = os.path.join(BASE_DIR, "threads.json")
 # This is the backend master view — AnythingLLM itself has no aggregate
 # thread, so the bot keeps the complete record here. Admin-only file.
 MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
+# Selective thinking (v2.2.8): scry/sscry/?gk/celestial turns may emit
+# <think>...</think>; captured here + master-log field, never Discord.
+THOUGHTS_LOG_FILE           = os.path.join(BASE_DIR, "thoughts.jsonl")
+THINK_INSTRUCTION = (
+    "\n\n[THINKING — this turn only] You may reason inside "
+    "<think>...</think> before your final answer. The think block is "
+    "logged privately and never shown to the user; the final answer "
+    "stands outside it, complete on its own. This overrides the "
+    "standing no-think rule for this turn only.")
 
 # Local-model call timeout (v1.13.2). A hung AnythingLLM / the local model generation
 # previously waited 300s, retried silently for another 300s, then fell
@@ -1360,6 +1369,14 @@ def log_master(user_id: str, username: str, kind: str, input_text: str,
         _rotate_log(MASTER_LOG_FILE)
         with open(MASTER_LOG_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        if thoughts:
+            _rotate_log(THOUGHTS_LOG_FILE)
+            with open(THOUGHTS_LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "ts": entry["ts"], "user_id": str(user_id),
+                    "username": username or "", "kind": kind,
+                    "thoughts": thoughts, "elapsed_s": elapsed_s},
+                    ensure_ascii=False) + "\n")
     except Exception as e:
         print(f"[master-log] {e}")
 
@@ -3267,7 +3284,8 @@ class CybermancyCore:
             save_thread_map(mapping)
 
     async def _anythingllm_thread(self, system: str, messages: List[Dict],
-                                  user_id: str, username: str) -> Optional[str]:
+                                  user_id: str, username: str,
+                                  allow_think: bool = False) -> Optional[str]:
         """Local model via a per-Discord-user AnythingLLM thread.
 
         POST /api/v1/workspace/{slug}/thread/{threadSlug}/chat
@@ -3341,9 +3359,13 @@ class CybermancyCore:
                     if (count > 1 and (count - 1) % 10 == 0) or force_system:
                         return (
                         f"[SYSTEM]\n{system}\n[/SYSTEM]\n\n{last}\n\n"
-                        "[Local model instruction: Do not output <think> tags, internal "
-                        "reasoning, or chain-of-thought. Output only the final answer. "
-                        "Glyph format is backtick-number-backtick space backtick-glyph-backtick space backtick-phonetic-backtick space open parenthesis meaning close parenthesis, "
+                        + ("[Local model instruction: You may reason inside "
+                           "<think>...</think> before the final answer this "
+                           "turn; it is logged privately, never shown. "
+                           if allow_think else
+                           "[Local model instruction: Do not output <think> tags, internal "
+                           "reasoning, or chain-of-thought. Output only the final answer. ")
+                        + "Glyph format is backtick-number-backtick space backtick-glyph-backtick space backtick-phonetic-backtick space open parenthesis meaning close parenthesis, "
                         "e.g. `11` `Θ` `tha` (observer of Collapse). "
                         "Never use angle brackets around glyphs. Never use emoji as glyphs, except a birthed glyph. "
                         "Use glyphs in the provided GLYPH MAP; birth one only when no mapped glyph holds the resonance, marked [UNMAPPED]: [glyph] -> [phonetic], [definition], never with a number.]"
@@ -3448,11 +3470,12 @@ class CybermancyCore:
                         print(f"[threads] AnythingLLM error: {data['error']}")
                         return None
                     content = data.get("textResponse") or ""
-                    content = re.sub(r"<think>.*?</think>", "", content,
-                                     flags=re.DOTALL | re.IGNORECASE).strip()
-                    content = re.sub(r"<think>.*$", "", content,
-                                     flags=re.DOTALL | re.IGNORECASE).strip()
-                    content = content.replace("</think>", "").strip()
+                    if not allow_think:
+                        content = re.sub(r"<think>.*?</think>", "", content,
+                                         flags=re.DOTALL | re.IGNORECASE).strip()
+                        content = re.sub(r"<think>.*$", "", content,
+                                         flags=re.DOTALL | re.IGNORECASE).strip()
+                        content = content.replace("</think>", "").strip()
                     print(f"[AI] AnythingLLM thread responded in {time.monotonic() - call_start:.0f}s.")
                     if not content:
                         return ("⚠️ AnythingLLM returned only reasoning, "
@@ -3478,7 +3501,8 @@ class CybermancyCore:
 
     async def call_ai(self, system: str, messages: List[Dict],
                       max_tokens: int = DEFAULT_MAX_TOKENS,
-                      user_id: Optional[str] = None, username: str = "") -> str:
+                      user_id: Optional[str] = None, username: str = "",
+                      allow_think: bool = False) -> str:
         """Serialized (v2.0.20 draft): one generation at a time, so
         simultaneous queries queue instead of contending for the
         8 GB card / AnythingLLM. Callers already show heartbeat."""
@@ -3489,22 +3513,24 @@ class CybermancyCore:
         CybermancyCore._ai_pending = getattr(CybermancyCore, "_ai_pending", 0) + 1
         try:
             return await self._call_ai_queued(system, messages, max_tokens,
-                                              user_id, username)
+                                              user_id, username, allow_think)
         finally:
             CybermancyCore._ai_pending -= 1
 
-    async def _call_ai_queued(self, system, messages, max_tokens, user_id, username):
+    async def _call_ai_queued(self, system, messages, max_tokens, user_id, username,
+                              allow_think=False):
         async with CybermancyCore._ai_lock:
             had_silence = bool(user_id and _protocol_entry(str(user_id)).get("pending_silence"))
             result = await self._call_ai_inner(system, messages, max_tokens,
-                                               user_id, username)
+                                               user_id, username, allow_think)
             if had_silence and (result or "").lstrip().startswith("⚠️"):
                 _protocol_update(str(user_id), pending_silence=True)
             return result
 
     async def _call_ai_inner(self, system: str, messages: List[Dict],
                       max_tokens: int = DEFAULT_MAX_TOKENS,
-                      user_id: Optional[str] = None, username: str = "") -> str:
+                      user_id: Optional[str] = None, username: str = "",
+                      allow_think: bool = False) -> str:
         """AnythingLLM only: per-user thread, no shared fallback.
         Plain failure message when AnythingLLM is down."""
         self.last_thread_slug = None
@@ -3531,7 +3557,10 @@ class CybermancyCore:
             # No per-user thread without a user; never serve a turn
             # through a shared context.
             return "⚠️ AnythingLLM is unavailable — is it running?"
-        threaded = await self._anythingllm_thread(system, messages, user_id, username)
+        if allow_think:
+            system += THINK_INSTRUCTION
+        threaded = await self._anythingllm_thread(system, messages, user_id,
+                                                  username, allow_think)
         if threaded == "⚠️ TIMEOUT":
             if maybe_restart_anythingllm("thread generation timed out"):
                 return AI_TIMEOUT_RESTART_REPLY
@@ -3936,8 +3965,7 @@ SKY_INSTRUCTION = (
     "register: what row of the map this moment stands in. Then read "
     "the tightest three aspects in the chord — each body in its sign, "
     "through the harmonic and the glyph it sounds — and let the rest "
-    "of the chord stand as weather around them. A fixed star named in "
-    "the block gets its own line. This is field weather, not fate: "
+    "This is field weather, not fate: "
     "name the terms, windows, coherence, and cost the geometry offers; "
     "never promise an outcome, an event, or a voyage. If a focus is "
     "given, read the weather for that matter, not its result. Separate "
@@ -4833,6 +4861,34 @@ def sky_parse_args(text, stored_tz, now_local):
 
 
 
+def _celestial_model_input(block_inner: str) -> str:
+    """Trimmed interpretation input (v2.2.8): header, date/register,
+    date glyph, positions summary, tightest three ◆ only. Full chord,
+    remaining aspects, and fixed stars stay in the Discord block and
+    .txt attachment — the model reads the tightest geometry, not the
+    whole surface."""
+    keep = []
+    for line in block_inner.splitlines():
+        line = line.rstrip()
+        if not line or line.startswith("Focus:"):
+            continue
+        if line.startswith("Fixed star") or line.startswith("Computed"):
+            continue
+        if line.startswith("ASC–DSC") or "chord truncated" in line:
+            continue
+        if line.startswith("Chord ") or line.startswith("Transit chord"):
+            keep.append("Tightest aspects (◆):")
+            continue
+        if "◆" in line:
+            keep.append(line)
+            continue
+        # Compact chord tail lines: abbreviated aspect triples.
+        if re.match(r"^(T\.)?[A-Z][A-Za-z]{0,2} h\d+ ", line):
+            continue
+        keep.append(line)
+    return "\n".join(keep)
+
+
 async def handle_sky(core, ctx, text: str):
     """?sky — computed block first (bypasses AI queue), txt attached,
     then interpretation through caller's thread (queued)."""
@@ -4883,12 +4939,12 @@ async def handle_sky(core, ctx, text: str):
     block_inner = block.split("```")[1].strip() if "```" in block else block
     user_msg = (f"[{plain_username(username)}]: Read this computed sky."
                 + (f" Focus: {focus}" if focus else "")
-                + f"\n\n{block_inner}\n\n{txt}")
+                + f"\n\n{_celestial_model_input(block_inner)}")
     async with ctx.typing():
         _t1 = time.monotonic()
         response = await core.call_ai(
             system, [{"role": "user", "content": user_msg}],
-            4000, user_id=uid, username=username)
+            4000, user_id=uid, username=username, allow_think=True)
         elapsed = time.monotonic() - _t1
     thoughts, raw = _split_thoughts(response)
     if not raw or raw.lstrip().startswith("⚠️"):
@@ -5058,7 +5114,7 @@ TRANSIT_INSTRUCTION = (
     "glyphs exactly as computed. Speak in the System's own vocabulary "
     "— field, collapse, resonance, hue, density — not chakras or "
     "borrowed astrology. Read the tightest transit-to-natal aspects "
-    "first; the rest is weather. Field weather, not fate: name terms, "
+    "first. Field weather, not fate: name terms, "
     "windows, coherence, and cost; never promise an outcome. If a "
     "focus is given, read the weather for that matter, not its "
     "result. Separate hue, alignment, and stream where they differ. "
@@ -5388,11 +5444,11 @@ async def _celestial_reading(core, ctx, send, kind, instruction, block,
     block_inner = block.split("```")[1].strip() if "```" in block else block
     user_msg = (f"[{plain_username(username)}]: Read this computed "
                 f"{kind}." + (f" Focus: {focus}" if focus else "")
-                + f"\n\n{block_inner}\n\n{txt}")
+                + f"\n\n{_celestial_model_input(block_inner)}")
     async with ctx.typing():
         response = await core.call_ai(
             system, [{"role": "user", "content": user_msg}],
-            4000, user_id=uid, username=username)
+            4000, user_id=uid, username=username, allow_think=True)
     thoughts, raw = _split_thoughts(response)
     elapsed = time.monotonic() - t0
     if not raw or raw.lstrip().startswith("⚠️"):
@@ -5885,7 +5941,8 @@ async def handle_ritual(core: CybermancyCore, send_fn, user_id: str, platform: s
                    f"{glyph_index_text(core.glyph_map)}")
     _t0 = time.monotonic()
     response = await core.call_ai(system, [{"role": "user", "content": input_text}], max_tokens,
-                                  user_id=user_id, username=username or user_id)
+                                  user_id=user_id, username=username or user_id,
+                                  allow_think=save_prefix in ("scry", "gk"))
     _elapsed = time.monotonic() - _t0
     _thoughts, response = _split_thoughts(response)
     # Parse births from the RAW reply for ?gk: formatting rewrites a
@@ -6136,7 +6193,8 @@ async def handle_qrng_reading(core: CybermancyCore, send_fn, user_id: str, usern
     )
     _t0 = time.monotonic()
     response = await core.call_ai(system, [{"role": "user", "content": input_text}],
-                                 DEFAULT_MAX_TOKENS, user_id=user_id, username=username)
+                                 DEFAULT_MAX_TOKENS, user_id=user_id, username=username,
+                                 allow_think=(kind == "sscry"))
     _elapsed = time.monotonic() - _t0
     _thoughts, _raw = _split_thoughts(response)
     response = fix_name_placeholder(format_glyph_reply(_raw, core.glyph_map), username)
