@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.0"
+__version__ = "2.2.1"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -6286,7 +6286,8 @@ then interpretation. Date-only reads local noon.
 place/timezone; stores nothing.
 `?place <country> <postal>` / `?place <city, region>` — Set your
 location (DM only). `?place show` · `?place clear`
-`?natal set <date> [time] <place>` — Birth data (DM only);
+`?natal set <YYYY-MM-DD> [HH:MM] <birth place>` — Birth data
+(DM only, separate from current place);
 `?natal store` keeps it, `?natal show` · `?natal clear`
 `?chart [sidereal] [placidus] [-- focus]` — Natal chart reading.
 No natal on file: details are taken in DM, then you choose

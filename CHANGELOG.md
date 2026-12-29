@@ -10,6 +10,10 @@ This file was created 2026-11-26 and backfilled from the commit history;
 everything in 1.0.0 is retroactive. It is updated with every change from
 here on.
 
+## [2.2.1] - 2026-12-28
+
+- Help page shows exact natal format: `?natal set YYYY-MM-DD [HH:MM] <birth place>` in DM.
+
 ## [2.2.0] — Celestial tools Phase 2: natal/chart/transit (2026-12-28)
 
 - `?natal set <date> [time] <place>` in DM only: birth data taken privately, birth place a separate input from current `?place` location, never shown publicly; destination of the chart reading is the user's choice.
