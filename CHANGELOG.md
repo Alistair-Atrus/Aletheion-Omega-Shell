@@ -22,6 +22,11 @@ here on.
 
 - Celestial send paths bounded to 1900 characters or fewer, so chart/sky/transit blocks and interpretations never exceed Discord's message limit.
 
+## [2.2.5] - 2026-12-28
+
+- Natural natal input: commas optional, 12-hour times accepted (e.g. `?natal set 2003-05-16, 10:55pm, Engelberg, Switzerland`).
+- Small-place postal fallback when a place name is not in the city index.
+
 ## [2.2.1] - 2026-12-28
 
 - Help page shows exact natal format: `?natal set YYYY-MM-DD [HH:MM] <birth place>` in DM.

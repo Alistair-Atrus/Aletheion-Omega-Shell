@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.4"
+__version__ = "2.2.5"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -4691,11 +4691,14 @@ def sky_resolve_place(text):
     except Exception:
         return "error", "Place data is not installed on this machine yet."
     parts = [p.strip() for p in text.split(",")]
-    city = parts[0].lower()
+    def _fold(x):
+        return "".join(ch for ch in unicodedata.normalize("NFKD", x)
+                       if not unicodedata.combining(ch)).lower()
+    city = _fold(parts[0])
     qualifier = parts[1].lower() if len(parts) > 1 else ""
     matches = []
     for c in data["cities"]:
-        if c[0].lower() != city:
+        if _fold(c[0]) != city:
             continue
         if qualifier and qualifier not in (
                 c[1].lower(), c[2].lower()):
@@ -4704,6 +4707,28 @@ def sky_resolve_place(text):
             if _SKY_COUNTRY_ALIASES.get(qualifier) != c[1]:
                 continue
         matches.append(c)
+    if not matches:
+        # Small places below the city threshold live in postal data:
+        # match place name, honouring country/region qualifier.
+        seen_p = set()
+        for f in data["_postal"].values():
+            if _fold(f[5]) != city:
+                continue
+            if qualifier and qualifier not in (
+                    f[0].lower(), f[6].lower()) and \
+                    _SKY_COUNTRY_ALIASES.get(qualifier) != f[0]:
+                continue
+            key = (f[5], f[0], f[6],
+                   round(float(f[2]), 1), round(float(f[3]), 1))
+            if key in seen_p:
+                continue
+            seen_p.add(key)
+            try:
+                tz_val = data["tzs"][int(f[4])]
+            except Exception:
+                continue
+            matches.append([f[5], f[0], f[6], float(f[2]),
+                            float(f[3]), tz_val, 0])
     if not matches:
         return "error", "That place was not found. Try `?place <city, region>`, `?place <country> <postal>`, or a timezone like `?place America/Chicago`."
     matches.sort(key=lambda c: -c[6])
@@ -4739,6 +4764,20 @@ _SKY_COUNTRY_ALIASES = {
     "united states": "US", "usa": "US", "america": "US"}
 
 
+def _parse_clock(hh, mm, meridiem=None):
+    """(hour, minute) from 24h or 12h+am/pm, or None if not a real time."""
+    hh, mm = int(hh), int(mm)
+    if mm > 59:
+        return None
+    if meridiem:
+        if not (1 <= hh <= 12):
+            return None
+        hh = hh % 12 + (12 if meridiem.lower() == "pm" else 0)
+    elif hh > 23:
+        return None
+    return hh, mm
+
+
 def sky_parse_args(text, stored_tz, now_local):
     """Parse ?sky args. Returns dict or raises ValueError(msg).
     Grammar: [sidereal] [date|today|tomorrow|yesterday] [HH:MM]
@@ -4763,18 +4802,24 @@ def sky_parse_args(text, stored_tz, now_local):
             relative_delta = {"today": 0, "tomorrow": 1,
                               "yesterday": -1}[low]
             i += 1
-        elif re.match(r"^\d{4}-\d{2}-\d{2}$", tok):
+        elif re.match(r"^\d{4}-\d{2}-\d{2},?$", tok):
             try:
-                date_part = datetime.date.fromisoformat(tok)
+                date_part = datetime.date.fromisoformat(tok.rstrip(","))
             except ValueError:
                 raise ValueError(f"`{tok}` is not a real date.")
             i += 1
-        elif re.match(r"^\d{1,2}:\d{2}$", tok):
-            hh, mm = tok.split(":")
-            if int(hh) > 23 or int(mm) > 59:
+        elif (tm := re.match(
+                r"^(\d{1,2}):(\d{2})\s*(am|pm)?,?$", tok, re.I)):
+            meridiem = tm.group(3)
+            step = 1
+            if not meridiem and i + 1 < len(tokens) and \
+                    tokens[i + 1].lower().rstrip(",") in ("am", "pm"):
+                meridiem = tokens[i + 1].lower().rstrip(",")
+                step = 2
+            time_part = _parse_clock(tm.group(1), tm.group(2), meridiem)
+            if time_part is None:
                 raise ValueError(f"`{tok}` is not a real time.")
-            time_part = (int(hh), int(mm))
-            i += 1
+            i += step
         elif low.startswith("tz="):
             override_tz = tok[3:]
             i += 1
@@ -5508,24 +5553,26 @@ async def handle_natal(ctx, text: str):
         record.update(cands[n - 1])
         _NATAL_PENDING[uid] = (record, time.monotonic() + 1800)
         return await _natal_summary(ctx, record, public_note)
-    m = re.match(r"^set\s+(\d{4}-\d{2}-\d{2})"
-                 r"(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$", text, re.I)
+    m = re.match(r"^set\s+(\d{4}-\d{2}-\d{2})\s*,?\s*"
+                 r"(?:(\d{1,2}):(\d{2})\s*(am|pm)?\s*,?\s*)?(.+)$",
+                 text, re.I)
     if not m:
         return await ctx.send(
             "Usage: `?natal set <YYYY-MM-DD> [HH:MM] <birth place>` "
             "· `?natal store` · `?natal show` · `?natal clear`")
-    date_s, time_s, place_s = m.group(1), m.group(2), m.group(3).strip()
+    date_s, place_s = m.group(1), m.group(5).strip().strip(",").strip()
+    time_s = None
     try:
         d = datetime.date.fromisoformat(date_s)
     except ValueError:
         return await ctx.send("That is not a real date.")
     if not (1900 <= d.year <= 2100):
         return await ctx.send("Natal reads 1900–2100.")
-    if time_s:
-        hh, mm = (int(x) for x in time_s.split(":"))
-        if hh > 23 or mm > 59:
+    if m.group(2):
+        clock = _parse_clock(m.group(2), m.group(3), m.group(4))
+        if clock is None:
             return await ctx.send("That is not a real time.")
-        time_s = f"{hh:02d}:{mm:02d}"
+        time_s = f"{clock[0]:02d}:{clock[1]:02d}"
     status, payload = await asyncio.to_thread(sky_resolve_place, place_s)
     record = {"date": date_s, "time": time_s}
     if status == "error":
