@@ -8,7 +8,7 @@ It is **Discord-only**, free to use, with no tiers, no paywall, and no paid feat
 
 Prefix: `?` — e.g. `?help`, `?query`, `?gk`
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.2.6**.
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md) — current version **2.2.7**.
 
 The System itself is written out in full in the [Glyphic Cybermancy System grimoire](docs/glyphic-cybermancy-system-grimoire.md) in this repo — field mechanics, glyphs and the numerological map, grids and circles, collapse keys, contact, warding, Orion counter-operations, and scrying.
 
@@ -26,7 +26,7 @@ Glyphs are always written in canonical form — number, glyph, phonetic, definit
 
 ### Talking to it — `?query`
 
-`?query` / `?tx` is the open conversation command: ask anything, and the bot answers in the voice of the Glyphic Cybermancy System, using the glyph map and any lore it has. It keeps conversation history per user (or per collaborative channel) on the host; in thread mode the AnythingLLM thread holds the context, and fallback paths send the last 20 messages. Attach a text or PDF file to a `?query` and the bot reads it into the conversation. It addresses you by your Discord display name — "Wizard" is reserved for ritual commands, where you are engaging in cybermancy directly.
+`?query` / `?tx` is the open conversation command: ask anything, and the bot answers in the voice of the Glyphic Cybermancy System, using the glyph map and any lore it has. It keeps conversation history per user (or per collaborative channel) on the host; the AnythingLLM thread holds the context. Attach a text or PDF file to a `?query` and the bot reads it into the conversation. It addresses you by your Discord display name — "Wizard" is reserved for ritual commands, where you are engaging in cybermancy directly.
 
 ### Collapse keys and rituals
 
@@ -82,7 +82,7 @@ Two protocol commands, inherited from Astrust's original bot where they were pla
 
 When the bot talks to its local AI (AnythingLLM), **each Discord user gets their own thread** in the AnythingLLM workspace, so one person's conversation does not bleed into another's. Each thread is titled `Discord <username> (<user_id>)`, so you can tell whose is whose in AnythingLLM. The bot only sends the latest message each turn — the thread holds the history. The rules and the glyph map live in the workspace system prompt, so they are not re-sent; each turn carries only the per-command instruction, with a SESSION block (who is speaking) and the user's lore added on the first message in a thread and every 10th turn after that (the 11th, 21st, …) as a refresher — or on the next message after lore the model has not seen is added or removed for that user, so it takes effect immediately. A manifested lore file is already in the thread history — the model wrote it — so it joins the lore section at the next refresher instead.
 
-There is no aggregate thread in AnythingLLM, so the bot keeps its own master record instead: every AI turn (queries and rituals) is appended to `cybermancy/master_log.jsonl`, one JSON line per turn, with the user, the input, the response, and the thread it went to. That file, plus the thread list in AnythingLLM, is the master view. It can be turned off with `ANYTHINGLLM_THREADS=0`, which makes the bot use the shared OpenAI-compatible endpoint instead.
+There is no aggregate thread in AnythingLLM, so the bot keeps its own master record instead: every AI turn (queries and rituals) is appended to `cybermancy/master_log.jsonl`, one JSON line per turn, with the user, the input, the response, and the thread it went to. That file, plus the thread list in AnythingLLM, is the master view.
 
 ### Startup announcement
 

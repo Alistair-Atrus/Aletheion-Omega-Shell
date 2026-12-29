@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.6"
+__version__ = "2.2.7"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -56,16 +56,15 @@ DISCORD_BOT_TOKEN  = os.getenv("DISCORD_BOT_TOKEN")
 #   POST {URL}/api/v1/workspace/{slug}/thread/new
 #   POST {URL}/api/v1/workspace/{slug}/thread/{threadSlug}/chat
 # Each Discord user gets their own thread in the workspace, so their
-# conversations stay separate in AnythingLLM. The OpenAI-compatible
-# endpoint (POST {URL}/api/v1/openai/chat/completions, model = workspace
-# slug) is the fallback — it has no thread concept, so everything it
-# serves lands in the workspace's single shared thread.
-# Set ANYTHINGLLM_THREADS=0 to use only the OpenAI-compatible endpoint.
+# conversations stay separate in AnythingLLM. There is deliberately no
+# OpenAI-compatible fallback: that endpoint has no thread concept, so
+# everything it served would land in one shared workspace thread — one
+# person's lore/history in context for another's turn. Thread failure
+# returns a plain unavailable message instead (v2.2.7).
 # Same PC as the bot: http://localhost:3001
 ANYTHINGLLM_URL       = os.getenv("ANYTHINGLLM_URL", "http://localhost:3001").rstrip("/")
 ANYTHINGLLM_API_KEY   = os.getenv("ANYTHINGLLM_API_KEY")
 ANYTHINGLLM_WORKSPACE = os.getenv("ANYTHINGLLM_WORKSPACE", "cybermancy")
-ANYTHINGLLM_THREADS   = os.getenv("ANYTHINGLLM_THREADS", "1") not in ("0", "false", "no")
 # AnythingLLM desktop exe, for the stuck-generation auto-restart (v1.13.2).
 # Same default path start-bot.bat uses; override in .env if installed
 # elsewhere. Set ANYTHINGLLM_AUTORESTART=0 to disable the auto-restart.
@@ -223,8 +222,8 @@ MASTER_LOG_FILE             = os.path.join(BASE_DIR, "master_log.jsonl")
 
 # Local-model call timeout (v1.13.2). A hung AnythingLLM / the local model generation
 # previously waited 300s, retried silently for another 300s, then fell
-# through to the OpenAI-compatible endpoint for two more 300s attempts —
-# up to ~20 minutes of "typing…" with nothing in the console. Now: one
+# through to a shared endpoint for two more attempts — up to ~20 minutes
+# of "typing…" with nothing in the console. Now: one
 # attempt, 300s (raised from 180s 2026-12-15 — cold-start turns
 # after a restart were crossing 3 minutes), heartbeat every 30s,
 # retry message to the user instead of queueing a second generation
@@ -3298,8 +3297,8 @@ class CybermancyCore:
         bot's glyph formatter corrects the format afterwards, so the
         repeated 14 KB system block is unnecessary.
 
-        Returns None on any failure so the caller falls back to the
-        OpenAI-compatible endpoint. Sets self.last_thread_slug on success
+        Returns None on any failure; the caller fails closed with a
+        plain unavailable message. Sets self.last_thread_slug on success
         (used by the master log).
         """
         if not ANYTHINGLLM_API_KEY or not ANYTHINGLLM_WORKSPACE:
@@ -3475,87 +3474,6 @@ class CybermancyCore:
             return None
         return None
 
-    async def _anythingllm(self, system: str, messages: List[Dict], max_tokens: int) -> Optional[str]:
-        """Local model via AnythingLLM OpenAI-compatible endpoint.
-        Returns None if not configured, otherwise the reply text or an
-        error string starting with ⚠️. Workspace = model name, so
-        AnythingLLM also does RAG over the workspace's documents.
-        Note: AnythingLLM may also apply the workspace's own system
-        prompt / chat settings on top of the system message sent here.
-        """
-        if not ANYTHINGLLM_API_KEY or not ANYTHINGLLM_WORKSPACE:
-            return None
-        # the local model is a reasoning model: it emits <think>...</think> before
-        # the final answer. That block eats the token budget and, if sent
-        # to Discord, floods the channel and truncates the real answer.
-        # Tell it not to think aloud, and strip any think block that
-        # still comes back. Local has no token cost, so give it more
-        # headroom than the cloud default.
-        max_tokens = max(max_tokens, 4096)
-        local_system = (
-            system
-            + "\n\n[Local model instruction: Do not output <think> tags, "
-            + "internal reasoning, or chain-of-thought. Output only the final answer. "
-            + "Glyph format is backtick-number-backtick space backtick-glyph-backtick space backtick-phonetic-backtick space open parenthesis meaning close parenthesis, "
-            + "e.g. `11` `Θ` `tha` (observer of Collapse). Never use angle brackets around glyphs. Never use emoji as glyphs, except a birthed glyph. "
-            + "Use glyphs in the provided GLYPH MAP; birth one only when no mapped glyph holds the resonance, marked [UNMAPPED]: [glyph] -> [phonetic], [definition], never with a number.]"
-        )
-        url = f"{ANYTHINGLLM_URL}/api/v1/openai/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {ANYTHINGLLM_API_KEY}",
-            "content-type": "application/json",
-        }
-        payload = {
-            "model": ANYTHINGLLM_WORKSPACE,
-            "messages": [{"role": "system", "content": local_system}] + list(messages),
-            "max_tokens": max_tokens,
-            "temperature": 0.7,
-            "stream": False,
-        }
-        print("[AI] OpenAI-compatible call — waiting on AnythingLLM…", flush=True)
-        call_start = time.monotonic()
-        async with aiohttp.ClientSession() as session:
-            for attempt in range(2):
-                try:
-                    async with ai_heartbeat("AnythingLLM"):
-                        async with session.post(url, json=payload, headers=headers,
-                                                timeout=aiohttp.ClientTimeout(total=AI_TIMEOUT_S)) as resp:
-                            if resp.status == 200:
-                                data = await resp.json()
-                                try:
-                                    content = data["choices"][0]["message"]["content"] or ""
-                                except (KeyError, IndexError, TypeError):
-                                    return "⚠️ AnythingLLM returned an unexpected response shape."
-                                # Strip the local model <think>...</think>, including an
-                                # unclosed block (model cut off mid-thought).
-                                content = re.sub(r"<think>.*?</think>", "", content,
-                                                 flags=re.DOTALL | re.IGNORECASE).strip()
-                                content = re.sub(r"<think>.*$", "", content,
-                                                 flags=re.DOTALL | re.IGNORECASE).strip()
-                                content = content.replace("</think>", "").strip()
-                                print(f"[AI] AnythingLLM responded in {time.monotonic() - call_start:.0f}s.")
-                                if not content:
-                                    return ("⚠️ AnythingLLM returned only reasoning, "
-                                            "no final answer. Try again — the model "
-                                            "spent its reply thinking aloud.")
-                                return content
-                            body = (await resp.text())[:500]
-                            if resp.status == 401:
-                                return f"⚠️ AnythingLLM error (401): bad API key. Check ANYTHINGLLM_API_KEY in .env. {body}"
-                            if resp.status == 404:
-                                return f"⚠️ AnythingLLM error (404): workspace '{ANYTHINGLLM_WORKSPACE}' not found. Check ANYTHINGLLM_WORKSPACE in .env. {body}"
-                            return f"⚠️ AnythingLLM error ({resp.status}): {body}"
-                except asyncio.TimeoutError:
-                    print(f"[AI] AnythingLLM timed out after {AI_TIMEOUT_S}s "
-                          f"— generation appears stuck", flush=True)
-                    return AI_TIMEOUT_REPLY
-                except Exception as e:
-                    if attempt == 1:
-                        return (f"⚠️ AnythingLLM connection error: {e} — "
-                                f"is AnythingLLM running at {ANYTHINGLLM_URL}?")
-                    await asyncio.sleep(5)
-        return "⚠️ AnythingLLM exhausted retries."
-
     _ai_lock = None  # asyncio.Lock, created on first use (loop-bound)
 
     async def call_ai(self, system: str, messages: List[Dict],
@@ -3587,8 +3505,8 @@ class CybermancyCore:
     async def _call_ai_inner(self, system: str, messages: List[Dict],
                       max_tokens: int = DEFAULT_MAX_TOKENS,
                       user_id: Optional[str] = None, username: str = "") -> str:
-        """AnythingLLM only: per-user thread, then OpenAI-compatible
-        endpoint. Plain failure message when AnythingLLM is down."""
+        """AnythingLLM only: per-user thread, no shared fallback.
+        Plain failure message when AnythingLLM is down."""
         self.last_thread_slug = None
         if _llm_restarting:
             return LLM_RESTARTING_REPLY
@@ -3609,25 +3527,23 @@ class CybermancyCore:
         if not (ANYTHINGLLM_API_KEY and ANYTHINGLLM_WORKSPACE):
             return ("⚠️ No AI configured — set ANYTHINGLLM_API_KEY + "
                     "ANYTHINGLLM_WORKSPACE in .env.")
-        if ANYTHINGLLM_THREADS and user_id:
-            threaded = await self._anythingllm_thread(system, messages, user_id, username)
-            if threaded == "⚠️ TIMEOUT":
-                if maybe_restart_anythingllm("thread generation timed out"):
-                    return AI_TIMEOUT_RESTART_REPLY
-                return AI_TIMEOUT_REPLY
-            if threaded is not None and "returned only reasoning" in threaded:
-                return threaded
-            if threaded is not None and not threaded.startswith("⚠️ AnythingLLM"):
-                return threaded
-            if threaded is not None:
-                print(f"[AI] {threaded[:200]} — falling back to OpenAI-compatible endpoint.")
-        local = await self._anythingllm(system, messages, max_tokens)
-        if local == AI_TIMEOUT_REPLY:
-            if maybe_restart_anythingllm("generation timed out"):
+        if not user_id:
+            # No per-user thread without a user; never serve a turn
+            # through a shared context.
+            return "⚠️ AnythingLLM is unavailable — is it running?"
+        threaded = await self._anythingllm_thread(system, messages, user_id, username)
+        if threaded == "⚠️ TIMEOUT":
+            if maybe_restart_anythingllm("thread generation timed out"):
                 return AI_TIMEOUT_RESTART_REPLY
-            return local
-        if local is not None:
-            return local
+            return AI_TIMEOUT_REPLY
+        if threaded is not None and "returned only reasoning" in threaded:
+            return threaded
+        if threaded is not None and not threaded.startswith("⚠️ AnythingLLM"):
+            return threaded
+        # Thread failure fails closed: system/lore/history are never
+        # sent to a shared endpoint as a fallback.
+        print("[AI] thread call failed — no shared fallback, "
+              "returning unavailable.", flush=True)
         return "⚠️ AnythingLLM is unavailable — is it running?"
 
     # ── System context builder ─────────────────────────────────────────────────
@@ -5692,8 +5608,12 @@ async def _chart_destination(ctx, uid, dest):
             await ctx.send("Chart sent to your DM.")
             return dm.send
         except Exception:
-            await ctx.send("Your DMs are closed — chart stays here.")
-            return ctx.send
+            # Explicit dm fails closed: nothing posts publicly.
+            await ctx.send("Your DMs are closed — nothing was "
+                           "posted here. Open DMs from server "
+                           "members, or use `public` to post it "
+                           "in this channel.")
+            return None
     if dest == "public" and is_dm:
         origin_id = _NATAL_ORIGIN.get(uid)
         if origin_id:
@@ -5756,6 +5676,8 @@ async def handle_chart(core, ctx, text: str):
     block = _chart_block(chart, core.glyph_map, focus=focus)
     txt = _chart_txt(chart, core.glyph_map, focus=focus)
     send = await _chart_destination(ctx, uid, dest)
+    if send is None:
+        return
     await _celestial_reading(core, ctx, send, "chart",
                              CHART_INSTRUCTION, block, txt,
                              "natal-chart.txt", focus, username, uid)
@@ -5865,6 +5787,8 @@ async def handle_transit(core, ctx, text: str):
                "not shown in this file.")
     txt = "\n".join(out) + "\n"
     send = await _chart_destination(ctx, uid, dest)
+    if send is None:
+        return
     await _celestial_reading(core, ctx, send, "transit",
                              TRANSIT_INSTRUCTION, block, txt,
                              f"transit-{local:%Y%m%d-%H%M}.txt",
