@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.2"
+__version__ = "2.2.3"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -3056,6 +3056,11 @@ class CybermancyCore:
         # A file with no owner (legacy flat file, no @owner tag) belongs to
         # nobody and is never injected to anyone.
         for root, _dirs, files in os.walk(LORE_DIR):
+            # Backup folders are never active lore — do not descend.
+            _dirs[:] = [d for d in _dirs if d.lower() != "backup"]
+            if "backup" in os.path.relpath(root, LORE_DIR).replace(
+                    os.sep, "/").lower().split("/"):
+                continue
             for fn in sorted(files):
                 if not fn.endswith(".collapse"):
                     continue
@@ -3627,6 +3632,13 @@ class CybermancyCore:
 
     # ── System context builder ─────────────────────────────────────────────────
 
+    def lore_for(self, user_id: str) -> Dict:
+        """Caller's own active lore only — never another person's,
+        never archived. The one filter every injection path uses."""
+        return {n: c for n, c in self.lore_display.items()
+                if self.lore_owners.get(n) == user_id
+                and n not in self.lore_archived}
+
     def build_system(self, user_id: str, username: str, channel_id: str,
                      platform: str = "Discord", pdf_context: str = "",
                      lore_filter: Optional[Dict] = None) -> str:
@@ -3635,7 +3647,7 @@ class CybermancyCore:
             " Collaborative channel — history prefixed [Username]:, address current speaker by name."
         ) if is_collab else ""
 
-        contexts = lore_filter if lore_filter is not None else self.lore_contexts
+        contexts = lore_filter if lore_filter is not None else self.lore_for(user_id)
         lore_section = ""
         if contexts:
             lore_section = "\n\n=== LORE ===\n"
@@ -4854,7 +4866,7 @@ async def handle_sky(core, ctx, text: str):
         io.BytesIO(txt.encode("utf-8")), filename=fname))
     # Interpretation: queued through caller's thread.
     system = core.build_system(uid, username, str(ctx.channel.id),
-                               "Discord")
+                               "Discord", lore_filter=core.lore_for(uid))
     system += f"\n\nINSTRUCTION: {SKY_INSTRUCTION}"
     block_inner = block.split("```")[1].strip() if "```" in block else block
     user_msg = (f"[{plain_username(username)}]: Read this computed sky."
@@ -5359,7 +5371,7 @@ async def _celestial_reading(core, ctx, send, kind, instruction, block,
     await send(block, file=discord.File(
         io.BytesIO(txt.encode("utf-8")), filename=fname))
     system = core.build_system(uid, username, str(ctx.channel.id),
-                               "Discord")
+                               "Discord", lore_filter=core.lore_for(uid))
     system += f"\n\nINSTRUCTION: {instruction}"
     block_inner = block.split("```")[1].strip() if "```" in block else block
     user_msg = (f"[{plain_username(username)}]: Read this computed "
@@ -5770,9 +5782,7 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
 
     # Lore is personal: only the caller's own manifested lore is injected,
     # never another person's. Community lore lives in the workspace docs.
-    lore_filter = {n: c for n, c in core.lore_display.items()
-                   if core.lore_owners.get(n) == user_id
-                   and n not in core.lore_archived}
+    lore_filter = core.lore_for(user_id)
 
     pdf_context = "".join(
         f"\n\n=== PDF: {a['filename']} ===\n{a.get('extracted_text','')[:20000]}\n=== END PDF ==="
