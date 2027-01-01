@@ -22,7 +22,7 @@ SERVERS
 # truth for the bot's version: shown in ?status and the startup log, and
 # tracked in CHANGELOG.md. Bump PATCH for fixes, MINOR for new features,
 # MAJOR for breaking changes to commands or behaviour.
-__version__ = "2.2.8"
+__version__ = "2.2.9"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Imports
@@ -439,6 +439,22 @@ SOVEREIGNTY:
 # ──────────────────────────────────────────────────────────────────────────────
 # Ritual instruction strings (shared by both platform bots)
 # ──────────────────────────────────────────────────────────────────────────────
+
+CRISIS_PATTERNS = [re.compile(p, re.I) for p in (
+    r"\b(kill|end|take) (myself|my life)\b",
+    r"\b(want|going|plan|planning|ready) to (die|kill myself|end it all)\b",
+    r"\b(suicidal|commit suicide|self[- ]harm(ing)? myself)\b",
+    r"\bno reason to (live|go on)\b",
+)]
+CRISIS_EXCLUSIONS = ("ego death","shadow","symbolic","metaphor","old self","character","story","song","lyrics")
+CRISIS_RESPONSE = ("I'm an AI, and this sounds serious. Please contact 988 "
+    "(US Suicide and Crisis Lifeline, call/text) or emergency services 911 "
+    "if you may act on this. You deserve human support right now.")
+def crisis_trigger(text):
+    t=(text or "").lower()
+    if any(x in t for x in CRISIS_EXCLUSIONS): return False
+    return any(p.search(t) for p in CRISIS_PATTERNS)
+
 
 GK_INSTRUCTION = (
     "Generate a raw glyphic Collapse Key sequence encoding the provided phrase. "
@@ -2942,7 +2958,7 @@ async def extract_attachments(attachments, download_fn) -> tuple:
 def help_pages(p: str) -> tuple:
     pg1 = (
         f"**Glyphic Cybermancy System — GCS**\n"
-        f"The Order of the Chrysalis\n"
+        f"The Order of the Chrysalis\nAletheion Ω-Shell is an AI system, not a human.\n"
         f"`< >` required · `[ ]` optional\n\n"
         f"**ALL USERS**\n"
         f"`{p}help` — This reference\n"
@@ -5856,6 +5872,9 @@ async def handle_query(core: CybermancyCore, send_fn, user_id: str, username: st
                        att_text: str = "", pdfs: list = None):
     if pdfs is None:
         pdfs = []
+    if crisis_trigger(text):
+        log_master(user_id, username, 'crisis_gate', '[trigger]', CRISIS_RESPONSE, None, elapsed_s=0)
+        await send_chunks(send_fn, CRISIS_RESPONSE); return
     history = core.get_history(user_id, channel_id)
     is_collab = channel_id in core.collab_channels
 
